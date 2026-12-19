@@ -57,9 +57,11 @@ function Write-RelayIcon {
 Write-RelayIcon
 $refs = @('System.Core','System.Web.Extensions','System.Drawing','System.Windows.Forms','System.Xaml','System.Xml','System')
 $wpf = @('PresentationCore','PresentationFramework','WindowsBase')
-$opts = @('/nologo','/optimize+','/platform:x64','/codepage:65001','/win32icon:Relay.ico','/resource:Panel.xaml,Panel.xaml','/win32manifest:Relay.manifest')
+$opts = @('/nologo','/optimize+','/platform:x64','/codepage:65001','/win32icon:Relay.ico','/resource:Panel.xaml,Panel.xaml','/resource:Desk.xaml,Desk.xaml','/win32manifest:Relay.manifest')
 foreach ($r in $refs) { $opts += "/reference:$framework\$r.dll" }
 foreach ($r in $wpf) { $opts += "/reference:$framework\WPF\$r.dll" }
+& $compiler @opts /define:BRIDGE /target:exe /out:..\RelayBridge.exe Bridge.cs Rules.cs
+if ($LASTEXITCODE -ne 0) { throw 'Plugin build failed' }
 & $compiler @opts /target:winexe /out:..\Relay.exe *.cs
 if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
 & $compiler @opts /define:TEST /target:exe /out:RelayTests.exe *.cs
@@ -72,7 +74,10 @@ if ($LASTEXITCODE -ne 0) { throw 'Panel checks failed' }
 if ($LASTEXITCODE -ne 0) { throw 'Monitor render failed' }
 & .\RelayTests.exe --stats ..\Insights.png
 if ($LASTEXITCODE -ne 0) { throw 'Insights render failed' }
+$list = '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | & ..\RelayBridge.exe | ConvertFrom-Json
+if ($list.result.tools.Count -ne 3) { throw 'Plugin handshake failed' }
+Write-Output "PASS: packaged MCP tool discovery"
 $exe = (Get-Item -LiteralPath ..\Relay.exe).FullName
 $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
 [IO.File]::WriteAllText("$exe.sha256", "$hash  Relay.exe", [Text.Encoding]::ASCII)
-Write-Output "Relay 1.1  /  SHA256 $hash"
+Write-Output "Relay 2.0  /  SHA256 $hash"

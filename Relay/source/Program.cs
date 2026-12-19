@@ -16,12 +16,63 @@ using Drawing=System.Drawing;
 
 [assembly:AssemblyTitle("Relay for ChatGPT")]
 [assembly:AssemblyDescription("Local task and usage monitor for Windows")]
-[assembly:AssemblyVersion("1.1.0.0")]
-[assembly:AssemblyFileVersion("1.1.0.0")]
+[assembly:AssemblyVersion("2.0.0.0")]
+[assembly:AssemblyFileVersion("2.0.0.0")]
 
 namespace Relay {
 internal sealed class Panel {
-    readonly Watcher watch=new Watcher();
+    readonly Watcher watch;
+    Desk desk;
+    readonly Sharing share=new Sharing();
+    bool dark,autoShow,seenTarget;
+    IntPtr target;
+    long tick,lastPush;
+    string alert="";
+    bool wasStopped;
+    void Theme(){
+        dark=Desktop.Dark(watch.Plan.Theme);
+        Look.Theme(w,watch.Plan.Theme);
+        if(desk!=null)Look.Theme(desk.W,watch.Plan.Theme);
+        feedKey="";Paint(watch.Screen);
+    }
+    void PlannerWindow(){
+        if(desk==null){
+            desk=new Desk(watch,share,Theme);
+            desk.W.Topmost=w.Topmost;
+            desk.W.Closed+=(s,e)=>{desk=null;};
+            desk.W.Show();
+        }
+        if(desk.W.WindowState==WindowState.Minimized)desk.W.WindowState=WindowState.Normal;
+        desk.W.Activate();
+    }
+    void Sync(View v){
+        tick++;
+        if(tick%6==1){
+            if(Desktop.Dark(watch.Plan.Theme)!=dark)Theme();
+            if(watch.Plan.Dock||autoShow)target=Desktop.Target();
+        }
+        if(autoShow){
+            if(target!=IntPtr.Zero&&!seenTarget&&!w.IsVisible){w.ShowActivated=false;w.Show();}
+            seenTarget=target!=IntPtr.Zero;
+        }
+        if(watch.Plan.Dock&&w.IsVisible)Desktop.Dock(w,target);
+        bool proposal=share.Draft!=null;
+        share.Sync(v,watch.Plan);
+        if(!proposal&&share.Draft!=null)tray.ShowBalloonTip(6000,"Relay","Review the proposed plan in Planner.",Forms.ToolTipIcon.Info);
+        if(desk!=null&&(v!=prior||proposal!=(share.Draft!=null)||tick%5==0))desk.Refresh(v);
+        if(watch.Plan.Ended&&!wasStopped){tray.ShowBalloonTip(6000,"Relay","Overnight actions are on hold. Your report is ready.",Forms.ToolTipIcon.Info);watch.Kick();}
+        wasStopped=watch.Plan.Ended;
+        if(!v.Online)return;
+        string key=String.Join(",",v.Chats.Where(x=>x.Needs).Select(x=>x.Id+x.Status).OrderBy(x=>x));
+        if(key==""||key==alert){alert=key;return;}
+        if(v.Checked+20<J.Now)return;
+        alert=key;tray.ShowBalloonTip(5500,"Relay","A desktop task needs your attention.",Forms.ToolTipIcon.Info);
+        var topic=watch.Plan.Topic;
+        if(topic!=""&&J.Now-lastPush>=300){
+            lastPush=J.Now;
+            System.Threading.Tasks.Task.Run(()=>{if(watch.Plan.Topic==topic&&!Desktop.Push(topic,false))watch.Events.Enqueue("Phone alert failed. Check Connect.");});
+        }
+    }
     readonly Window w;
     readonly Forms.NotifyIcon tray=new Forms.NotifyIcon();
     readonly DispatcherTimer timer=new DispatcherTimer();
@@ -35,22 +86,31 @@ internal sealed class Panel {
     static SolidColorBrush Color(string s){return (SolidColorBrush)new BrushConverter().ConvertFromString(s);}
     void Visible(string name,bool show){Get<FrameworkElement>(name).Visibility=show?Visibility.Visible:Visibility.Collapsed;}
     void Fold(){
-        compact=!compact;Visible("Expanded",!compact);Visible("UsageBox",!compact&&!insights);watch.InsightsOpen=insights&&!compact;
+        compact=!compact;Visible("Hero",!compact);w.Width=compact?320:402;Visible("Expanded",!compact);Visible("UsageBox",!compact&&!insights);watch.InsightsOpen=insights&&!compact;
+        T("Tag").Text=compact?Small(watch.Screen):"for ChatGPT";
         B("Fold").Content=compact?"\uE70D":"\uE70E";B("Fold").ToolTip=compact?"Full view":"Compact view";Fit();
     }
+    string Small(View v){int left=Planner.Left(v.Usage);return watch.Pause?"Paused":watch.Plan.Ended?"Hold":left<0?"Offline":left+"% left";}
     void Fit(){
         var r=SystemParameters.WorkArea;
-        double height=Math.Max(65,r.Height-456);
+        Get<ScrollViewer>("AllScroll").MaxHeight=Math.Max(120,r.Height-18);
+        double height=Math.Max(65,r.Height-500);
         Get<ScrollViewer>("FeedScroll").MaxHeight=Math.Min(156,height);
         Get<ScrollViewer>("HelpScroll").MaxHeight=Math.Max(90,Math.Min(r.Height-315,365));
         Get<ScrollViewer>("StatsScroll").MaxHeight=Math.Max(120,Math.Min(r.Height-305,495));
         w.UpdateLayout();
-        if(w.IsVisible && w.Top+w.ActualHeight>r.Bottom && w.Top>=r.Top && w.Top<=r.Bottom)w.Top=Math.Max(r.Top,r.Bottom-w.ActualHeight-5);
+        if(!watch.Plan.Dock&&w.IsVisible && w.Top+w.ActualHeight>r.Bottom && w.Top>=r.Top && w.Top<=r.Bottom)w.Top=Math.Max(r.Top,r.Bottom-w.ActualHeight-5);
     }
     internal Panel(){
-        using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("Panel.xaml"))w=(Window)XamlReader.Load(stream);
-        Get<Grid>("Drag").MouseLeftButtonDown+=(s,e)=>{if(e.ClickCount==2)Fold();else if(e.LeftButton==MouseButtonState.Pressed)w.DragMove();};
-        B("Pin").Click+=(s,e)=>{w.Topmost=!w.Topmost;B("Pin").Background=Color(w.Topmost?"#DDECE6":"Transparent");B("Pin").ToolTip=w.Topmost?"Unpin":"Keep on top";};
+        #if TEST
+        watch=new Watcher();
+#else
+        watch=new Watcher(new Planner(Path.Combine(Planner.Root,"planner-v2.json")));
+#endif
+        w=Look.Load("Panel.xaml",watch.Plan.Theme);dark=Desktop.Dark(watch.Plan.Theme);
+        B("Plan").Click+=(s,e)=>PlannerWindow();
+        Get<Grid>("Drag").MouseLeftButtonDown+=(s,e)=>{if(e.ClickCount==2)Fold();else if(e.LeftButton==MouseButtonState.Pressed){var x=w.Left;var y=w.Top;w.DragMove();if(watch.Plan.Dock&&(Math.Abs(x-w.Left)>4||Math.Abs(y-w.Top)>4))watch.Plan.Dock=false;}};
+        B("Pin").Click+=(s,e)=>{w.Topmost=!w.Topmost;if(w.Topmost)B("Pin").SetResourceReference(Button.BackgroundProperty,"ink5");else B("Pin").Background=Brushes.Transparent;B("Pin").ToolTip=w.Topmost?"Unpin":"Keep on top";};
         B("Fold").Click+=(s,e)=>Fold();
         B("HideBtn").Click+=(s,e)=>w.Hide();
         B("Quit").Click+=(s,e)=>w.Close();
@@ -67,14 +127,14 @@ internal sealed class Panel {
         };
         Get<CheckBox>("Away").Click+=(s,e)=>{watch.Approvals=Get<CheckBox>("Away").IsChecked==true;watch.Kick();};
         w.KeyDown+=(s,e)=>{if(e.Key==Key.Escape){if(help||insights)Navigate(false,false);else w.Hide();}};
-        w.Closed+=(s,e)=>{timer.Stop();watch.Stop();tray.Visible=false;tray.Dispose();};
+        w.Closed+=(s,e)=>{timer.Stop();watch.Stop();if(share.On)share.Clear();if(desk!=null)desk.W.Close();tray.Visible=false;tray.Dispose();};
         w.SizeChanged+=(s,e)=>{if(w.IsVisible)Fit();};
         Fit();
     }
     void Navigate(bool guide,bool stats){
         help=guide;insights=stats;watch.InsightsOpen=stats&&!compact;
         Visible("Main",!guide&&!stats);Visible("Help",guide);Visible("Insights",stats);Visible("UsageBox",!compact&&!stats);
-        B("Info").Content=guide?"Back to monitor":"How it works";
+        B("Info").Content=guide?"Back":"Help";
         if(!stats)watch.Selected="";
         Get<ScrollViewer>("StatsScroll").ScrollToTop();Paint(prior??watch.Screen);Fit();watch.Kick();
     }
@@ -118,10 +178,10 @@ internal sealed class Panel {
     void Pause(){
         watch.Pause=!watch.Pause;B("Pause").Content=watch.Pause?"Resume":"Pause";
         B("Refresh").IsEnabled=!watch.Pause;
-        if(watch.Pause)watch.Screen=new View{State="Monitoring paused",Sub="Resume to check usage and tasks.",Mode="Paused",Permission="All automatic actions are paused."};
+        if(watch.Pause&&share.On)share.Clear();if(watch.Pause)watch.Screen=new View{State="Monitoring paused",Sub="Resume to check usage and tasks.",Mode="Paused",Permission="All automatic actions are paused."};
         watch.Kick();Paint(watch.Screen);
     }
-    void Bring(){w.Show();w.Activate();Fit();}
+    void Bring(){w.ShowActivated=true;w.Show();w.Activate();Fit();}
 #if TEST
     internal void TestPanel(Application app){
         tray.Icon=Drawing.Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location);
@@ -142,15 +202,25 @@ internal sealed class Panel {
         B("HideBtn").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if(w.IsVisible||!tray.Visible)throw new Exception("Tray failed");
         Bring();if(!w.IsVisible)throw new Exception("Restore failed");
+        PlannerWindow();
+        var tabs=(TabControl)desk.W.FindName("Tabs");
+        for(int i=0;i<4;i++){tabs.SelectedIndex=i;desk.W.UpdateLayout();}
+        ((TextBox)desk.W.FindName("Input")).Text="Fix an app bug";
+        ((Button)desk.W.FindName("Optimize")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(!((TextBox)desk.W.FindName("Output")).Text.Contains("component"))throw new Exception("Coach preview failed");
+        watch.Plan.Theme=2;Theme();w.UpdateLayout();desk.W.UpdateLayout();
+        desk.W.Close();
+        Console.WriteLine("PASS: planner, report, coach editing, integrations and dark mode");
         Pause();if(!watch.Pause)throw new Exception("Pause failed");
         w.Close(); Console.WriteLine("PASS: usage insights and navigation, compact view, help, tray hide and restore, pause, exit");
     }
 #endif
-    internal void Run(Application app){
+    internal void Run(Application app,bool trayOnly){
+        autoShow=trayOnly;
         tray.Icon=Drawing.Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location);
         tray.Text="Relay for ChatGPT";
         var menu=new Forms.ContextMenuStrip();
-        menu.Items.Add("Show Relay",null,(s,e)=>Bring());menu.Items.Add("Pause / resume",null,(s,e)=>Pause());
+        menu.Items.Add("Planner and report",null,(s,e)=>PlannerWindow());menu.Items.Add("Show Relay",null,(s,e)=>Bring());menu.Items.Add("Pause / resume",null,(s,e)=>Pause());
         menu.Items.Add("Exit Relay",null,(s,e)=>w.Close());tray.ContextMenuStrip=menu;
         tray.MouseClick+=(s,e)=>{if(e.Button==Forms.MouseButtons.Left)Bring();};tray.BalloonTipClicked+=(s,e)=>Bring();
         tray.Visible=true;
@@ -161,10 +231,13 @@ internal sealed class Panel {
                 if(!w.IsVisible&&(line.Contains("pause found")||line.Contains("Check ChatGPT")||line.Contains("for you")||line.Contains("Queued.")))tray.ShowBalloonTip(5000,"Relay",line,Forms.ToolTipIcon.Info);
             }
             var v=watch.Screen;
+            Sync(v);
             if(v!=prior || v.Rows.Any(x=>x.Due>0))Paint(v);
         };
         timer.Start();Paint(watch.Screen);watch.Launch();
-        app.Run(w);
+        app.MainWindow=w;
+        if(!trayOnly)w.Show();
+        app.Run();
     }
     void MeterView(int n,Meter meter){
         T("Label"+n).Text=meter==null?(n==1?"5 hour":"Weekly"):meter.Label;
@@ -174,7 +247,8 @@ internal sealed class Panel {
         bar.Background=Color(meter!=null&&meter.Used>89?"#FFCA8A":"#7FE5BE");
     }
     static TextBlock Label(string s,int size,bool bold,string color){
-        return new TextBlock{Text=s,FontSize=size,FontWeight=bold?FontWeights.SemiBold:FontWeights.Normal,Foreground=Color(color),TextTrimming=TextTrimming.CharacterEllipsis,ToolTip=s};
+        var t=new TextBlock{Text=s,FontSize=size,FontWeight=bold?FontWeights.SemiBold:FontWeights.Normal,TextTrimming=TextTrimming.CharacterEllipsis,ToolTip=s};
+        t.SetResourceReference(TextBlock.ForegroundProperty,color=="#405957"?"ink23":color=="#1B3437"?"ink24":"ink26");return t;
     }
     void Log(string s){
         history.Insert(0,DateTime.Now.ToString("HH:mm")+"    "+s);
@@ -188,6 +262,9 @@ internal sealed class Panel {
     }
     void Paint(View v){
         prior=v;PaintStats(v);
+        T("Tag").Text=compact?Small(v):"for ChatGPT";
+        T("Counts").Text=v.Online?v.Active+" active   /   "+v.Waiting+" waiting   /   "+v.Needs+" for review\n"+v.Forecast:"";
+        Visible("Counts",v.Online);
         T("State").Text=v.State;T("Sub").Text=v.Sub;T("Mode").Text=v.Mode.ToUpperInvariant();
         T("CheckedAt").Text=v.Checked>0?"Checked "+J.Epoch.AddSeconds(v.Checked).ToLocalTime().ToString("HH:mm:ss"):"";
         T("Policy").Text=watch.Approvals?v.Permission:"Automatic checks are off.";
@@ -209,6 +286,7 @@ internal sealed class Panel {
             foreach(Row row in v.Rows.OrderBy(x=>x.Action=="Watch"?1:0)){
                 var grid=new Grid{Margin=new Thickness(1,7,0,8)};
                 var content=new StackPanel{Margin=new Thickness(0,0,row.Action==""?0:65,0)};
+                if(J.Id(row.Id)){string id=row.Id;content.Cursor=Cursors.Hand;content.ToolTip="Open the local conversation";content.MouseLeftButtonUp+=(s,e)=>Desktop.Open(id);}
                 content.Children.Add(Label(row.Name,14,true,"#1B3437"));
                 string detail=row.Detail+(row.Due>J.Now?"  ·  "+J.TimeLeft(row.Due):"");
                 var note=Label(detail,12,false,"#536D68");note.Margin=new Thickness(0,3,0,0);
@@ -263,7 +341,7 @@ internal class Program {
 #endif
         bool first;using(var mutex=new Mutex(true,@"Local\RelayForChatGPT_1",out first)){
             if(!first){MessageBox.Show("Relay is already running. Click its icon in the system tray.","Relay");return 0;}
-            try{new Panel().Run(app);return 0;}
+            try{new Panel().Run(app,args.Contains("--tray"));return 0;}
             catch(Exception){MessageBox.Show("Relay could not start. Check that Windows desktop components are available.","Relay");return 1;}
         }
     }

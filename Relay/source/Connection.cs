@@ -125,6 +125,8 @@ internal class Rpc:IService {
     readonly Dictionary<long,TaskCompletionSource<Map>> waits=new Dictionary<long,TaskCompletionSource<Map>>();
     readonly Dictionary<string,Map> prompts=new Dictionary<string,Map>();
     readonly Dictionary<string,Map> stops=new Dictionary<string,Map>();
+    readonly Dictionary<string,long> ticks=new Dictionary<string,long>();
+    internal long LastActivity(string id){lock(prompts)return ticks.ContainsKey(id)?ticks[id]:0;}
     readonly Dictionary<string,Counts> counters=new Dictionary<string,Counts>();
     internal Counts Counters(string id){lock(prompts){Counts value;return counters.TryGetValue(id,out value)?value:null;}}
     public bool Shared{get;private set;}
@@ -136,7 +138,7 @@ internal class Rpc:IService {
             rpc.child.BeginErrorReadLine();
             var t=Task.Run(()=>new Wire(rpc.child,shared));if(!t.Wait(3500))throw new TimeoutException();rpc.wire=t.Result;
             new Thread(rpc.Pump){IsBackground=true,Name="Relay read loop"}.Start();
-            rpc.Call("initialize",new{clientInfo=new{name="relay_windows",title="Relay",version="1.1.0"},capabilities=new{experimentalApi=true,requestAttestation=false}},12000);
+            rpc.Call("initialize",new{clientInfo=new{name="relay_windows",title="Relay",version="2.0.0"},capabilities=new{experimentalApi=true,requestAttestation=false}},12000);
             rpc.wire.Send(new{method="initialized"});
             return rpc;
         }catch{rpc.Dispose();throw;}
@@ -150,6 +152,7 @@ internal class Rpc:IService {
                 }else{
                     lock(prompts){
                         Map p=m.M("params");
+                        if(J.Id(p.S("threadId"))&&(ticks.Count<128||ticks.ContainsKey(p.S("threadId"))))ticks[p.S("threadId")]=J.Now;
                         if(m.S("method")=="thread/tokenUsage/updated"){
                             Counts c=Counts.Read(p.M("tokenUsage").M("total"));
                             if(c!=null&&J.Id(p.S("threadId"))&&counters.Count<100)counters[p.S("threadId")]=c;

@@ -58,7 +58,7 @@ internal class Quota {
     }
 }
 internal static class Rule {
-    internal const string Message="Please continue the unfinished task from where the usage limit stopped it. Keep the original scope and permissions. Check what is already done before acting. Do not repeat completed actions or treat this as permission for new actions. If finished, stop.";
+    internal const string Message="Please continue the unfinished task from the last interruption. Keep the original scope and permissions. Check what is already done before acting. Do not repeat completed actions or treat this as permission for new actions. If finished, stop.";
     internal static bool Desktop(Map t){
         if(!J.Id(t.S("id")) || t.Yes("ephemeral") || t.V("parentThreadId")!=null || t.V("attachedToThreadId")!=null || t.S("modelProvider")!="openai")return false;
         string origin=t.S("originator").ToLowerInvariant();

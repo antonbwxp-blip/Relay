@@ -62,6 +62,10 @@ internal sealed class Receipts {
     internal Receipts(string dir){root=dir;Directory.CreateDirectory(root);}
     string PathFor(string id,string turn){return Path.Combine(root,J.Hash(id).Substring(0,24)+"-"+J.Hash(turn).Substring(0,24)+".stamp");}
     internal bool Done(string id,string turn){return File.Exists(PathFor(id,turn));}
+    internal int Recent(string id,long seconds){
+        return Directory.EnumerateFiles(root,J.Hash(id).Substring(0,24)+"-*.stamp").Count(file=>new FileInfo(file).Length==1&&(DateTime.UtcNow-File.GetLastWriteTimeUtc(file)).TotalSeconds<seconds);
+    }
+    internal bool Loop(string id){return Recent(id,3600)>=2;}
     internal bool Limited(string id){
         long now=J.Now;int count=0;
         foreach(var file in Directory.EnumerateFiles(root,J.Hash(id).Substring(0,24)+"-*.stamp")){

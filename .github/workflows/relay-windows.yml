@@ -25,10 +25,11 @@ jobs:
       - name: Package Windows app and auditable source
         uses: actions/upload-artifact@v6
         with:
-          name: Relay-1.1-Windows-x64
+          name: Relay-2.0-Windows-x64-Preview
           if-no-files-found: error
           path: |
             Relay/Relay.exe
+            Relay/RelayBridge.exe
             Relay/Relay.exe.sha256
             Relay/README.md
             Relay/Monitor.png

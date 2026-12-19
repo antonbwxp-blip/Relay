@@ -15,6 +15,57 @@ internal static class Checks {
     static string Snapshot(long i,long c,long o,long r){
         return Event(new{type="token_count",info=new{total_token_usage=new{input_tokens=i, cached_input_tokens=c,output_tokens=o,reasoning_output_tokens=r}}});
     }
+    static void TestPlanner(){
+        string dir=Path.Combine(Path.GetTempPath(),"RelayPlanner-"+Guid.NewGuid().ToString("N"));
+        string file=Path.Combine(dir,"settings.json");
+        var p=new Planner(file);p.Bind("a");p.Reserve=20;
+        var quota=new Quota{First=new Meter{Used=10,Minutes=300,Reset=J.Now+4000},Second=new Meter{Used=81}};
+        Check(p.Block(Id,quota)!=""&&Planner.Left(quota)==19,"protect both quota windows");
+        quota.Second.Used=20;Check(p.Block(Id,quota)=="","capacity available");
+        p.Rank(Id,3);p.Rank(Turn,0);Check(p.Rank(Id)==3&&!p.Permit(Turn),"hold and priority");
+        Check(!p.Start("other",new[]{Id},J.Now+600),"cannot schedule across accounts");
+        Check(!p.Start("a",new[]{Turn},J.Now+600),"no held tasks");
+        Check(!p.Start("a",new[]{Id},J.Now-1),"reject elapsed time");
+        Check(p.Start("a",new[]{Id},J.Now+600)&&p.Permit(Id)&&!p.Permit(Guid.NewGuid().ToString()),"selected tasks only");
+        p.Record(Id,"Continuation running.");
+        Check(p.Report(new[]{new TaskInfo{Id=Id,Name="Audio"}}).Contains("Audio"),"report joins hashed id");
+        Check(!File.ReadAllText(file).Contains(Id)&&!File.ReadAllText(file).Contains("Audio"),"no persisted title or raw id");
+        var restored=new Planner(file);restored.Bind("a");
+        Check(restored.Ended&&!restored.Permit(Id)&&restored.Rank(Id)==3&&restored.Reserve==20,"restart holds night and restores preferences");
+        restored.Day();Check(restored.Permit(Id),"explicit day mode");
+        p.Bind("b");Check(!p.Permit(Id)&&!p.Report(new TaskInfo[0]).Contains("Continuation"),"account isolation");
+        p.Day();Check(p.Forecast(quota).Contains("Learning"),"no invented forecast");
+        for(int i=0;i<6;i++){quota.ReadAt=J.Now-450+i*90;quota.First.Used=15+i;p.Observe(quota,true);}
+        Check(p.Forecast(quota).Contains("Est."),"active pace");
+        p.Bind("a");Check(!p.Forecast(quota).Contains("Est."),"isolate estimates");
+        Check(Coach.Optimize(" ","Code",null)=="","empty draft");
+        Check(Coach.Optimize("Fix the app","Auto",null).Contains("isolation"),"code draft");
+        Check(Coach.Optimize("write","Writing",null).Contains("voice"),"writing draft");
+        Check(Coach.Optimize("research","Auto",null).Contains("evidence"),"research draft");
+        var failed=Obj(new{id=Turn,status="failed",itemsView="full",error=new{codexErrorInfo=new{httpConnectionFailed=new{httpStatusCode=503}}},items=new[]{new{type="userMessage",content=new[]{new{type="text",text="What time is it?"}}}}});
+        Check(Watcher.NoWork(failed,Turn),"safe connection retry candidate");
+        failed["items"]=new object[]{failed.A("items")[0],new{type="commandExecution"}};
+        Check(!Watcher.NoWork(failed,Turn),"reject side effects");
+        failed["status"]="interrupted";Check(!Watcher.Transient(failed),"never resume cancellation");
+        Check(Watcher.Confirmation(false,"inProgress").Contains("No retry"),"new user work is not a confirmation");
+        Check(Watcher.Confirmation(true,"inProgress").Contains("running"),"confirmed active");
+        Check(Watcher.Confirmation(true,"completed").Contains("completed"),"confirmed completion");
+        Check(Watcher.Confirmation(true,"failed").Contains("failed"),"confirmed failure");
+        string session=Guid.NewGuid().ToString();
+        Bridge.Put(Path.Combine(dir,"status.json"),J.Write(new{at=J.Now,session=session,count=1,summary=new{state="watching"},insights=new object[0]}));
+        var call=Obj(new{name="relay_propose_plan",arguments=new{task=1,priority=3,reserve=20,untilHour=7}});
+        Check(J.Write(Bridge.Call(call,dir)).Contains("Draft delivered"),"proposal draft");
+        Check(Bridge.Load(Path.Combine(dir,"proposal.json")).N("reserve")==20,"proposal stored");
+        call.M("arguments")["task"]=2;Check(J.Write(Bridge.Call(call,dir)).Contains("Choose"),"reject unknown task");
+        Check(J.Write(Bridge.Call(Obj(new{name="relay_status"}),dir)).Contains("watching"),"read shared status");
+        Check(J.Write(Bridge.Call(Obj(new{name="relay_approve"}),dir)).Contains("Unknown"),"no plugin approval path");
+        Check(Bridge.Respond(J.Write(new{method="notifications/initialized"}),dir)==null,"no reply to MCP notification");
+        Check(Bridge.Respond(J.Write(new{id=3,method="initialize"}),dir).Contains("protocolVersion"),"MCP initialize");
+        Bridge.Put(Path.Combine(dir,"status.json"),J.Write(new{at=J.Now-50,session=session,count=1}));
+        Check(J.Write(Bridge.Call(call,dir)).Contains("fresh"),"expire snapshot");
+        Check(!Desktop.Push("bad/topic",true),"no arbitrary push host");
+        foreach(string f in Directory.GetFiles(dir))File.Delete(f);Directory.Delete(dir);
+    }
     static void TestInsights(){
         string begin=Event(new{type="task_started",started_at=1700000000}),end=Event(new{type="task_complete"});
         string request=Event(new{type="user_message",message="Build the audio editor."});
@@ -51,7 +102,7 @@ internal static class Checks {
     }
     internal static int Run(){
         try{
-            TestInsights();
+            TestInsights();TestPlanner();
             string msg="You've hit your usage limit. Try again at 9:45 PM.";
             long now=(long)(new DateTime(2026,12,17,11,30,0,DateTimeKind.Local).ToUniversalTime()-J.Epoch).TotalSeconds;
             Check(Rule.Reset(msg,now)==now+36900,"time today");
