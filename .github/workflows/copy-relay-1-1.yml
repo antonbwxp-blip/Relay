@@ -1,0 +1,49 @@
+name: Verify and copy Relay 1.1 download
+on:
+  push:
+    branches: [relay-windows]
+    paths: ['.github/workflows/copy-relay-1-1.yml']
+permissions: {}
+jobs:
+  download:
+    if: github.repository == 'antonbwxp-blip/Relay' && github.ref == 'refs/heads/relay-windows'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Verify the original Windows build and store a public copy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          name=Relay-1.1-Windows-x64.zip
+          expected=06a29d0c64edd8906bcb6673cd33411756ffa98436f5fc3d7661250c20d162b3
+          exe_sha=a26085383a0453a63d52db5528e014f4d5c9bb9e40450501c68367efe2cb3376
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17295932650/zip" > "$name"
+          echo "$expected  $name" | sha256sum --check -
+          unzip -tq "$name"
+          unzip -p "$name" Relay.exe > verified.exe
+          echo "$exe_sha  verified.exe" | sha256sum --check -
+          unzip -Z1 "$name"
+          python3 - <<'PY' > request.json
+          import json,base64
+          with open("Relay-1.1-Windows-x64.zip","rb") as fp:
+              payload=base64.b64encode(fp.read()).decode("ascii")
+          print(json.dumps({"message":"Provide a direct download for the verified Relay 1.1 Windows build","branch":"relay-windows","content":payload}))
+          PY
+          gh api --method PUT "repos/$GITHUB_REPOSITORY/contents/downloads/$name" --input request.json --jq '.commit.sha' > published-sha
+          cat published-sha
+      - name: Test unauthenticated downloads byte for byte
+        shell: bash
+        run: |
+          set -euo pipefail
+          name=Relay-1.1-Windows-x64.zip
+          url="https://raw.githubusercontent.com/antonbwxp-blip/Relay/$(cat published-sha)/downloads/$name"
+          echo "$url"
+          curl -q --fail --location --silent --show-error --retry 5 --retry-all-errors --retry-delay 4 "$url" --output downloaded.zip
+          cmp "$name" downloaded.zip
+          sha256sum downloaded.zip
+          echo "Public download verified without sign-in."
