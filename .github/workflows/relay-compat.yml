@@ -1,0 +1,39 @@
+name: Check public Codex interfaces
+on:
+  push:
+    branches: [relay-windows]
+    paths: ['.github/workflows/relay-compat.yml']
+permissions: {}
+jobs:
+  compatibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Inspect public CLI commands and protocol schemas in a blank profile
+        run: |
+          set -euo pipefail
+          export CODEX_HOME="$RUNNER_TEMP/blank"
+          mkdir -p "$CODEX_HOME"
+          npm install --ignore-scripts --no-audit --no-fund @openai/codex@latest
+          CLI=node_modules/.bin/codex
+          "$CLI" --version
+          "$CLI" queue --help || true
+          "$CLI" app-server --help
+          "$CLI" plugin --help || true
+          "$CLI" app-server generate-json-schema --experimental --out schema || "$CLI" app-server generate-json-schema --out schema
+          python3 - <<'PY'
+          import json,glob
+          keys=['GetAccountRateLimitsResponse','RateLimitSnapshot','ThreadListParams','ThreadTurnsListParams','ThreadQueueListParams','CommandExecutionRequestApprovalParams','Thread','ThreadStatus','Turn','CodexErrorInfo','GetAccountResponse','RateLimitWindow','Account','TurnStartParams','ThreadResumeParams']
+          found=set()
+          def check(k,v):
+              if k in keys and k not in found and isinstance(v,dict) and ('properties' in v or 'oneOf' in v or 'anyOf' in v):
+                  found.add(k)
+                  print('SCHEMA',k, list(v.get('properties',{})) or str(v)[:1600],v.get('required',[]))
+          for path in glob.glob('schema/**/*.json',recursive=True):
+              v=json.load(open(path))
+              check(v.get('title'),v)
+              for k,s in v.get('definitions',{}).items():
+                  check(k,s)
+                  if k=='v2':
+                      for a,b in s.items(): check(a,b)
+          PY
