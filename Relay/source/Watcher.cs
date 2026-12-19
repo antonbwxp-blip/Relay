@@ -20,7 +20,8 @@ internal class View {
     internal bool Online,Shared;
     internal List<TaskInfo> Chats=new List<TaskInfo>();
     internal int Active,Needs,Waiting;
-    internal string Forecast="",Account="";
+    internal string Forecast="",Account="",LastReview="";
+    internal int Feed,Subscriptions,Excluded;
     internal long Checked;
 }
 internal class Ticket {
@@ -50,6 +51,13 @@ internal class Watcher {
     readonly HashSet<string> armed=new HashSet<string>(),ignored=new HashSet<string>();
     readonly Dictionary<string,long> checkedClean=new Dictionary<string,long>();
     readonly Queue<long> accepted=new Queue<long>();
+    readonly Dictionary<string,long> checkedAtTime=new Dictionary<string,long>(),reping=new Dictionary<string,long>();
+    readonly Dictionary<string,string> answered=new Dictionary<string,string>();
+    readonly Dictionary<string,long> answerAt=new Dictionary<string,long>();
+    readonly HashSet<string> once=new HashSet<string>();
+    int excluded;
+    string lastReview="";
+    internal volatile bool Reconnect;
     readonly AutoResetEvent wake=new AutoResetEvent(false);
     Receipts log;
     IService rpc;
@@ -60,6 +68,7 @@ internal class Watcher {
     internal void SetupTest(IService service, Receipts saved,Func<string,string,string> send){
         exe="simulated";find=()=>exe;rpc=service;log=saved;queue=send;idle=()=>121;reconnectAt=J.Now+3600;
     }
+    internal void TestIdle(long seconds){idle=()=>seconds;}
     internal View StepForTest(){
         foreach(Ticket t in tickets.Values)t.Since-=95;
         Retry=true;return Tick();
@@ -75,7 +84,7 @@ internal class Watcher {
     void Note(string s){if(s!=previous){Events.Enqueue(s);previous=s;}}
     void Reset(){
         if(rpc!=null)rpc.Dispose();
-        rpc=null;usage=null;loginAt=refreshed=0;subscribed.Clear();checkedClean.Clear();analyst.Clear();
+        rpc=null;usage=null;loginAt=refreshed=0;subscribed.Clear();reping.Clear();checkedClean.Clear();checkedAtTime.Clear();analyst.Clear();
     }
     void Run(){
         try{
@@ -113,10 +122,12 @@ internal class Watcher {
         if(found==null){
             Reset();return new View{State="Waiting for ChatGPT",Sub="Open the Windows app and leave your task open.",Mode="Checking every 7s",Permission="Waiting for a supported desktop session."};
         }
+        if(Reconnect){Reconnect=false;Reset();}
         if(exe!=found || rpc==null || rpc.Dead || (!rpc.Shared && now>=reconnectAt)){
             Reset();exe=found;
             try{rpc=Rpc.Open(exe,true);}catch{rpc=Rpc.Open(exe,false);}
-            reconnectAt=now+600;
+            ((Rpc)rpc).Changed=Kick;
+            reconnectAt=now+120;
             Note(rpc.Shared?"Connected to the shared Codex service.":"Connected through the local Codex tools.");
         }
         if(Retry){loginAt=refreshed=0;Retry=false;checkedClean.Clear();}
@@ -129,13 +140,13 @@ internal class Watcher {
             string who=Identity(a);
             if(who==null)return new View{State="Account unavailable",Sub="Waiting for a verified account.",Mode="Waiting"};
             if(user!=null&&user!=who){tickets.Clear();armed.Clear();checkedClean.Clear();usage=null;subscribed.Clear();analyst.Clear();started=now+1;switched=true;refreshed=0;Note("Switched account. Cleared pending tasks.");}
-            if(user!=who){priorStatus.Clear();pulse.Clear();sentActive.Clear();observed.Clear();Plan.Bind(who);}
+            if(user!=who){lastReview="";answered.Clear();answerAt.Clear();reping.Clear();priorStatus.Clear();pulse.Clear();sentActive.Clear();observed.Clear();Plan.Bind(who);}
             user=who;loginAt=now+45;
         }
         if(now>=refreshed)Usage();
         var model=new View{Online=true,Shared=rpc.Shared,Mode=rpc.Shared?"Shared session":"Local session",Usage=usage,Checked=now};
-        var list=List(null);
-        foreach(string id in tickets.Keys.Concat(sentActive).Except(list.Keys).ToList()){
+        var list=List(null);model.Excluded=excluded;
+        foreach(string id in tickets.Keys.Concat(sentActive).Concat(subscribed.Keys).Except(list.Keys).ToList()){
             Map old;var exact=List(id);
             if(exact.TryGetValue(id,out old))list[id]=old;else{tickets.Remove(id);sentActive.Remove(id);Note("Removed a chat that is no longer available.");}
         }
@@ -162,30 +173,53 @@ internal class Watcher {
                     sentActive.Remove(id);
                 }catch(RpcError){Note("Could not verify the last result.");}
             }
+            if(state!="active"&&answered.Remove(id)){
+                answerAt.Remove(id);
+                StoreReview(id,"Approval wait ended. Check the task result.");
+            }
             if(state=="active"){
                 active.Add(id);info.Status="Working";model.Active++;
                 if(ticket!=null && ticket.Sent==null)tickets.Remove(id);
                 var flags=t.M("status").A("activeFlags")??new object[0];
-                if(flags.Contains("waitingOnApproval")||flags.Contains("waitingOnUserInput")){
-                    needs++;info.Needs=true;info.Status=flags.Contains("waitingOnApproval")?"Waiting for approval":"Waiting for your input";
-                    model.Rows.Add(new Row{Id=id,Name=name,Detail=info.Status});
+                bool waiting=flags.Contains("waitingOnApproval"),input=flags.Contains("waitingOnUserInput");
+                if(rpc.Shared&&!subscribed.ContainsKey(id)&&subscribed.Count<32){
+                    try{Attach(id);}catch(RpcError){Note("A chat could not share approval requests.");}
+                }
+                Map[] pendingHere=Requests(id);
+                // Some desktop builds forward the pending request only on subscription.
+                if(waiting&&rpc.Shared&&pendingHere.Length==0&&subscribed.ContainsKey(id)){
+                    long first;
+                    if(!reping.TryGetValue(id,out first))reping[id]=now;
+                    else if(now-first>=8){
+                        reping[id]=now+120;
+                        try{Attach(id);pendingHere=Requests(id);}catch(RpcError){}
+                    }
+                }else reping.Remove(id);
+                if(!waiting&&!input&&answered.Remove(id)){
+                    answerAt.Remove(id);StoreReview(id,"Approval wait cleared. Task active.");
+                }
+                if(waiting||input||pendingHere.Length>0){
+                    bool manual=true;
+                    string reason;
+                    try{reason=ReviewOne(id,waiting,input,pendingHere,out manual);}
+                    catch(RpcError){reason="Could not verify the request. Open chat.";manual=true;}
+                    info.Needs=manual;info.Status=reason;
+                    if(manual)needs++;
+                    model.Rows.Add(new Row{Id=id,Name=name,Detail=reason,Action="Open"});
                 }
                 var server=rpc as Rpc;
                 long lastPulse=server==null?0:server.LastActivity(id);
                 string mark=t.N("updatedAt")+"/"+lastPulse+"/"+info.Status;
                 if(!observed.ContainsKey(id)||observed[id]!=mark||was!="active"){observed[id]=mark;pulse[id]=now;}
-                if(!info.Needs&&now-pulse[id]>=900){
+                if(!info.Needs&&!input&&!waiting&&pendingHere.Length==0&&now-pulse[id]>=900){
                     info.Needs=true;info.Status="Quiet for 15 min. Verify progress.";needs++;
                     model.Rows.Add(new Row{Id=id,Name=name,Detail=info.Status});
-                }
-                if(rpc.Shared && !subscribed.ContainsKey(id) && subscribed.Count<12){
-                    try{Attach(id);}catch(RpcError){Note("A chat could not share approval requests.");}
                 }
                 if(ticket==null || ticket.Sent==null)continue;
             }
             if(!Rule.Quiet(t)&&ticket==null)continue;
-            long checkedAt;
-            if(ticket==null && (t.N("updatedAt")<now-8*86400 || (checkedClean.TryGetValue(id,out checkedAt)&&checkedAt==t.N("updatedAt")&&t.N("updatedAt")<now-60)))continue;
+            long checkedAt,cleanAt;
+            if(ticket==null && (t.N("updatedAt")<now-8*86400 || (checkedClean.TryGetValue(id,out checkedAt)&&checkedAt==t.N("updatedAt")&&t.N("updatedAt")<now-60&&checkedAtTime.TryGetValue(id,out cleanAt)&&now-cleanAt<90&&rpc.Stopped(id,null)==null)))continue;
             try{
                 Map last=Last(id);
                 if(ticket!=null&&ticket.Sent!=null){
@@ -207,7 +241,7 @@ internal class Watcher {
                 if(connection)failure=last;
                 if(failure==null || !Rule.Quiet(t)){
                     if(ticket!=null){tickets.Remove(id);Note("Task changed. Canceled its retry.");}
-                    if(last.S("status")=="completed")checkedClean[id]=t.N("updatedAt");
+                    if(last.S("status")=="completed"){checkedClean[id]=t.N("updatedAt");checkedAtTime[id]=now;}
                     continue;
                 }
                 string turn=failure.S("id"),key=id+"/"+turn;
@@ -250,7 +284,7 @@ internal class Watcher {
             try{rpc.Call("thread/unsubscribe",new{threadId=id});}catch(RpcError){}
             subscribed.Remove(id);
         }
-        if(Approvals&&rpc.Shared&&!Pause&&!Stopping)Review(list);
+        model.Feed=rpc.Requests().Length;model.Subscriptions=subscribed.Count;
         if(!Pause&&!Stopping){
             try{model.Insights=analyst.Read(rpc,list.Values,Title,InsightsOpen,Selected);}
             catch{Note("Usage breakdown unavailable for this check.");}
@@ -262,24 +296,26 @@ internal class Watcher {
         model.Forecast=Plan.Forecast(usage);
         foreach(var item in model.Chats){
             string mark="review:"+item.Id;
-            if(item.Needs&&!observed.ContainsKey(mark)){Plan.Record(item.Id,item.Status);observed[mark]="1";}
+            if(item.Needs&&(!observed.ContainsKey(mark)||observed[mark]!=item.Status)){StoreReview(item.Id,item.Status);observed[mark]=item.Status;}
             if(!item.Needs)observed.Remove(mark);
         }
+        model.LastReview=lastReview;
         model.Online=true;
         model.State=pending>0?(pending==1?"1 task waiting":pending+" tasks waiting"):
             needs>0?"Review needed":tickets.Count>0?"Checking delivery":usage==null?"Usage unavailable":usage.Blocked?"Usage limit reached":"Watching for pauses";
         model.Sub=pending>0?"Relay checks usage again before resuming.":needs>0?"Open ChatGPT to review the pending request.":
             tickets.Count>0?"Looking for the continuation in ChatGPT.":usage==null?"No retries until ChatGPT confirms availability.":
             list.Count==0?"Open a local Work or Codex conversation.":"Watching new usage stops in local chats.";
-        model.Permission=!Approvals?"Automatic checks are off.":!rpc.Shared?"No approval feed. See How it works.":idle()<120?"Ready after 2 minutes away.":"Away. Checking limited read-only requests.";
+        model.Permission=!Approvals?"Automatic checks are off.":!rpc.Shared?"No live approvals. Open Help to reconnect.":idle()<Plan.Delay?"Ready after "+Plan.Delay+" seconds away.":"Away. Checking limited read-only requests.";
+        if(needs>0){model.State="Review needed";model.Sub=model.Chats.First(x=>x.Needs).Status;}
         if(Plan.Ended||Plan.SaveError){model.State=Plan.SaveError?"Settings unavailable":"Overnight plan stopped";model.Sub="Automatic actions paused. Open Planner to review.";model.Permission="On hold.";}
         else if(Plan.Locked){model.Sub="Overnight until "+J.When(Plan.Until)+" · selected chats only";}
         return model;
     }
     Map Failure(Map t,Map last){
-        if(last.S("status")=="completed" && last.V("error")==null){
+        if((last.S("status")=="completed"&&last.V("error")==null)||(last.S("status")=="failed"&&last.M("error").S("codexErrorInfo")=="")){
             Map notified=rpc.Stopped(t.S("id"),last.S("id"));
-            if(notified!=null)return notified;
+            if(notified!=null&&notified.S("id")==last.S("id")&&Rule.Limit(notified))return notified;
         }
         return History.Read(t,last);
     }
@@ -302,8 +338,9 @@ internal class Watcher {
         foreach(var t in tickets.Values)if(t.Due+15>J.Now)refreshed=Math.Min(refreshed,t.Due+15);
     }
     Dictionary<string,Map> List(string id){
-        var data=rpc.Call("thread/list",new{archived=false,currentAccountOnly=true,sortKey="updated_at",limit=32,includedThreadIds=id==null?null:new[]{id}}).A("data");
+        var data=rpc.Call("thread/list",new{archived=false,currentAccountOnly=true,sortKey="updated_at",limit=64,includedThreadIds=id==null?null:new[]{id}}).A("data");
         if(data==null)throw new IOException();
+        if(id==null)excluded=data.OfType<Map>().Count(t=>!Rule.Desktop(t));
         return data.OfType<Map>().Where(t=>Rule.Desktop(t)&&(id==null||t.S("id")==id)).ToDictionary(t=>t.S("id"));
     }
     Map Last(string id){
@@ -359,22 +396,56 @@ internal class Watcher {
         Map t=obj.M("thread");
         if(t.S("id")==id && t.M("status").S("type")=="active"){
             subscribed[id]=obj.S("approvalsReviewer");
-        }else rpc.Call("thread/unsubscribe",new{threadId=id});
+        }else{subscribed.Remove(id);rpc.Call("thread/unsubscribe",new{threadId=id});}
     }
-    void Review(Dictionary<string,Map> list){
-        if(idle()<120||find()!=exe)return;
-        while(accepted.Count>0 && accepted.Peek()<=J.Now-3600)accepted.Dequeue();
-        foreach(Map req in rpc.Requests()){
-            string id=req.M("params").S("threadId");string reviewer;Map thread;
-            if(accepted.Count>=6||!subscribed.TryGetValue(id,out reviewer)||reviewer!="user"||!list.TryGetValue(id,out thread))continue;
-            if(!(thread.M("status").A("activeFlags")??new object[0]).Contains("waitingOnApproval"))continue;
-            Map last=Last(id);if(last.S("status")!="inProgress")continue;
-            string kind=Rule.CheckRequest(req,id,last.S("id"),idle());
-            if(kind==null){Note("Left an unverified request for you.");continue;}
-            if(Identity(rpc.Call("account/read",new{refreshToken=false}))!=user)throw new IOException();
-            if(Plan.Reserve>0&&(usage==null||J.Now-usage.ReadAt>20))Usage();
-            if(!Pause&&!Stopping&&Approvals&&idle()>=120&&Plan.Block(id,usage)==""&&rpc.Accept(req)){accepted.Enqueue(J.Now);Plan.Record(id,"Read-only approval · "+kind);Note("Approved once while away · "+kind);}
+    Map[] Requests(string id){
+        return rpc.Requests().Where(m=>m.M("params").S("threadId")==id).ToArray();
+    }
+    void StoreReview(string id,string msg){
+        lastReview=DateTime.Now.ToString("HH:mm:ss")+"   "+msg;Plan.Record(id,msg);Note(msg);
+    }
+    string ReviewOne(string id,bool waiting,bool input,Map[] prompts,out bool manual){
+        manual=true;
+        if(input)return "ChatGPT needs your answer";
+        if(!rpc.Shared)return "No shared feed. Review in ChatGPT.";
+        if(!waiting)return "Live request. Waiting for task status.";
+        if(answered.ContainsKey(id)&&prompts.Length==0){
+            if(J.Now-answerAt[id]>=30)return "Still waiting after approval. Check chat.";
+            manual=false;return "Sent once. Checking task status.";
         }
+        if(prompts.Length==0)return "Approval visible, details unavailable";
+        if(prompts.Length>1)return "Multiple requests. Review in ChatGPT.";
+        Map req=prompts[0],p=req.M("params");
+        if(req.S("method")!="item/commandExecution/requestApproval")return Rule.ManualReason(req);
+        string reviewer;
+        if(!subscribed.TryGetValue(id,out reviewer))return "No verified approval subscription";
+        if(reviewer!="user")return "ChatGPT controls this review";
+        if(!Approvals)return "Away approvals disabled";
+        if(!Plan.Permit(id))return Plan.Block(id,usage);
+        string turn=p.S("turnId");
+        string kind=Rule.Inspect(req,id,turn);
+        if(kind==null)return Rule.ManualReason(req);
+        string key=J.Hash(id+"/"+turn+"/"+p.S("itemId"));
+        if(once.Contains(key))return "Already answered. Check chat.";
+        long remaining=Plan.Delay-idle();
+        if(remaining>0){manual=false;return "Read-only check after "+remaining+"s idle";}
+        while(accepted.Count>0&&accepted.Peek()<=J.Now-3600)accepted.Dequeue();
+        if(accepted.Count>=6)return "Hourly approval cap reached";
+        if(Plan.Reserve>0&&(usage==null||J.Now-usage.ReadAt>20))Usage();
+        string block=Plan.Block(id,usage);if(block!="")return block;
+        if(Identity(rpc.Call("account/read",new{refreshToken=false}))!=user)throw new IOException();
+        Map current;
+        if(!List(id).TryGetValue(id,out current)||current.M("status").S("type")!="active")return "Task changed. Checking again.";
+        object[] flags=current.M("status").A("activeFlags")??new object[0];
+        if(!flags.Contains("waitingOnApproval")||flags.Contains("waitingOnUserInput"))return "Request changed. Checking again.";
+        Map last=Last(id);
+        if(last.S("status")!="inProgress"||last.S("id")!=turn)return "Cannot verify the active turn";
+        if(Pause||Stopping||!Approvals||find()!=exe||Plan.Block(id,usage)!=""||Requests(id).Length!=1||
+           Rule.CheckRequest(req,id,turn,idle(),Plan.Delay)==null)return "Request on hold. Checking again.";
+        if(!rpc.Accept(req))return "Request no longer available";
+        accepted.Enqueue(J.Now);once.Add(key);answered[id]=key;answerAt[id]=J.Now;
+        StoreReview(id,"Sent one-time approval · "+kind);manual=false;Kick();
+        return "Sent once. Checking task status.";
     }
 }
 }

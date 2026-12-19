@@ -71,6 +71,63 @@ internal static class Checks {
         Check(!Desktop.Push("bad/topic",true),"no arbitrary push host");
         foreach(string f in Directory.GetFiles(dir))File.Delete(f);Directory.Delete(dir);
     }
+    static void TestApprovals(Receipts receipts){
+        var rpc=new Rpc();
+        int signals=0;rpc.Changed=()=>signals++;
+        foreach(var method in new[]{"item/commandExecution/requestApproval","item/permissions/requestApproval","item/fileChange/requestApproval","item/tool/requestUserInput","mcpServer/elicitation/request"}){
+            rpc.Observe(Obj(new{id=5,method=method,@params=new{threadId=Id,turnId=Turn,itemId="q"}}));
+            Check(rpc.Requests().Length==1&&signals>0,"event received "+method);
+            rpc.Observe(Obj(new{method="serverRequest/resolved",@params=new{threadId=Turn,requestId=5}}));
+            Check(rpc.Requests().Length==1,"ignore resolution from wrong thread");
+            rpc.Observe(Obj(new{method="serverRequest/resolved",@params=new{threadId=Id,requestId=5}}));
+            Check(rpc.Requests().Length==0,"clear resolved "+method);
+        }
+        var err=Obj(new{method="error",@params=new{threadId=Id,turnId=Turn,willRetry=true,error=new{codexErrorInfo="usageLimitExceeded"}}});
+        rpc.Observe(err);Check(rpc.Stopped(Id,Turn)==null,"do not interrupt built-in retry");
+        err.M("params")["willRetry"]=false;rpc.Observe(err);
+        Check(rpc.Stopped(Id,Turn)!=null&&rpc.Stopped(Turn,Turn)==null,"capture exact terminal error");
+        rpc.Observe(Obj(new{method="turn/completed",@params=new{threadId=Id,turn=new{id=Turn,status="completed"}}}));
+        Check(rpc.Stopped(Id,Turn)==null,"real completion supersedes alert");
+        foreach(string mode in new[]{"older","policy choice","stale","files","network","access","held","manual","unavailable","question","reviewer","away","no decision","replayed","waiting","mixed","extra","no profile","unknown type","timeout"}){
+            var mock=new Scenario("shared request");
+            string id=mock.Thread.S("id");
+            var req=mock.Request;var args=req.M("params");var engine=new Watcher();
+            engine.SetupTest(mock,receipts,(exe,i)=>{throw new Exception("approval must never enqueue a continue");});
+            if(mode=="older")args.Remove("kind");
+            if(mode=="policy choice"){
+                args["availableDecisions"]=new object[]{"accept","acceptForSession",Obj(new{acceptWithExecpolicyAmendment=new{execpolicy_amendment=new[]{"cmd.exe"}}}),"decline"};
+                args["proposedExecpolicyAmendment"]=new object[]{"cmd.exe"};
+            }
+            if(mode=="stale")args["turnId"]=Id;
+            if(mode=="files")req["method"]="item/fileChange/requestApproval";
+            if(mode=="network")args["networkApprovalContext"]=new Map();
+            if(mode=="access")req["method"]="item/permissions/requestApproval";
+            if(mode=="manual")args["kind"]="humanCommand";
+            if(mode=="unavailable")mock.Missing=true;
+            if(mode=="question")req["method"]="item/tool/requestUserInput";
+            if(mode=="reviewer")mock.Reviewer="auto_review";
+            if(mode=="away"||mode=="held")engine.TestIdle(5);
+            if(mode=="no decision")args["availableDecisions"]=new object[]{"acceptForSession","decline"};
+            if(mode=="waiting")mock.Thread["status"]=Obj(new{type="active",activeFlags=new string[0]});
+            if(mode=="mixed")mock.Thread["status"]=Obj(new{type="active",activeFlags=new[]{"waitingOnApproval","waitingOnUserInput"}});
+            if(mode=="extra")args["additionalPermissions"]=new Map();
+            if(mode=="no profile")args["command"]=Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe")+" -NoProfile -c Get-Culture";
+            if(mode=="unknown type")args["kind"]="stdin";
+            if(mode=="timeout")engine.Plan.Delay=300;
+            var first=engine.StepForTest();
+            if(mode=="held"){engine.Plan.Rank(id,0);engine.TestIdle(500);}
+            if(mode=="away"){Check(!first.Chats[0].Needs&&mock.Approved==0,"no action before idle");engine.Plan.Delay=30;engine.TestIdle(31);}
+            if(mode=="replayed"){Check(mock.Approved==1,"initial request accepted once");mock.Approved=0;req["id"]=25;}
+            var second=engine.StepForTest();
+            bool accept=mode=="older"||mode=="policy choice"||mode=="away"||mode=="no profile";
+            Check(mock.Approved==(accept?1:0),"approval rule "+mode);
+            if(!accept&&mode!="timeout")Check(second.Needs==1&&second.Rows.Any(x=>x.Action=="Open"),"visible manual handoff "+mode);
+            if(accept){
+                mock.Thread["status"]=Obj(new{type="active",activeFlags=new string[0]});
+                Check(engine.StepForTest().LastReview.Contains("wait cleared"),"confirm wait cleared "+mode);
+            }
+        }
+    }
     static void TestInsights(){
         string begin=Event(new{type="task_started",started_at=1700000000}),end=Event(new{type="task_complete"});
         string request=Event(new{type="user_message",message="Build the audio editor."});
@@ -157,7 +214,7 @@ internal static class Checks {
             Check(Rule.SafeCommand("powershell -Command Get-Date")==null,"no ambiguous shell");
             Check(Rule.SafeCommand(shell+"Get-Location")!=null&&Rule.SafeCommand(shell+"Get-TimeZone")!=null&&Rule.SafeCommand(shell+"$PSVersionTable.PSVersion")!=null&&Rule.SafeCommand(Path.Combine(Environment.SystemDirectory,"cmd.exe")+" /d /c ver")!=null,"other allowed checks");
             string dir=Path.Combine(Path.GetTempPath(),"RelayTest-"+Guid.NewGuid().ToString("N"));
-            var receipts=new Receipts(dir);
+            var receipts=new Receipts(dir);TestApprovals(receipts);
             Check(receipts.Reserve(Id,Turn,false)&&!receipts.Reserve(Id,Turn,false)&&receipts.Done(Id,Turn)&&receipts.Limited(Id),"reserve once and throttle");
             Check(new Receipts(dir).Done(Id,Turn),"survives restart");
             foreach(var scenario in new[]{"normal","active","changed","queued","skipped","unknown","wrong account","archived","manual","shared request","human only","no approval"}){
@@ -206,7 +263,8 @@ internal static class Checks {
         internal Map Thread,TurnData,Request,Extra;
         internal string Mode;
         internal int Sent,Approved;
-        internal bool Recovered;
+        internal bool Recovered,Missing;
+        internal string Reviewer="user";
         internal Scenario(string mode){
             Mode=mode;
             bool prompt=mode=="shared request"||mode=="human only"||mode=="no approval";
@@ -219,7 +277,7 @@ internal static class Checks {
         public bool Dead{get{return false;}}
         public void Dispose(){}
         public Map Stopped(string thread,string turn){return null;}
-        public Map[] Requests(){return Request==null||Approved>0?new Map[0]:new[]{Request};}
+        public Map[] Requests(){return Request==null||Missing||Approved>0?new Map[0]:new[]{Request};}
         public bool Accept(Map request){if(request!=Request)throw new Exception();Approved++;return true;}
         public Map Call(string method,object parameters,int timeout=8500){
             switch(method){
@@ -228,7 +286,7 @@ internal static class Checks {
                 case "thread/list":return Obj(new{data=Mode=="archived"&&Recovered?new Map[0]:Extra!=null?new[]{Thread,Extra}:new[]{Thread}});
                 case "thread/turns/list":return Obj(new{data=new[]{TurnData}});
                 case "thread/queue/list":return Obj(new{data=Mode=="queued"?new[]{"item"}:new string[0]});
-                case "thread/resume":return Obj(new{thread=Thread,approvalsReviewer="user"});
+                case "thread/resume":return Obj(new{thread=Thread,approvalsReviewer=Reviewer});
                 default:throw new Exception("Unexpected request "+method);
             }
         }

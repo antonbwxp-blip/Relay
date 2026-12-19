@@ -137,11 +137,15 @@
    <StackPanel x:Name="Help" Visibility="Collapsed">
     <ScrollViewer x:Name="HelpScroll" VerticalScrollBarVisibility="Auto" MaxHeight="300">
      <StackPanel Margin="2,0,10,0">
+      <TextBlock Text="Connection and approvals" FontSize="16" FontWeight="SemiBold"/>
+      <TextBlock x:Name="Debug" TextWrapping="Wrap" LineHeight="18" FontSize="12" Margin="0,8,0,5"/>
+      <WrapPanel Margin="0,0,0,5"><Button x:Name="Reconnect" Content="Reconnect" Background="#106658" Foreground="White"/><Button x:Name="CopyStatus" Content="Copy status" Margin="6,0,0,0" Background="#DCEDE5" Foreground="#005F52"/></WrapPanel>
+      <TextBlock TextWrapping="Wrap" LineHeight="18" FontSize="12" Text="Local only? Keep the local chat open and reconnect. Unverified requests stay in ChatGPT. Copy status omits titles, paths and commands." Margin="0,0,0,12"/>
       <TextBlock FontSize="16" FontWeight="SemiBold" Text="How Relay works" Margin="0,0,0,9"/>
       <TextBlock TextWrapping="Wrap" LineHeight="19" Text="Leave ChatGPT open and your PC awake. Relay checks recent local Work and Codex tasks. Use Watch for an earlier pause. Skip cancels only that retry."/>
       <TextBlock Margin="0,9,0,0" TextWrapping="Wrap" LineHeight="19" Text="When included usage returns, Relay can send one continuation to the stopped chat. A queued message may need you to reopen the conversation."/>
       <TextBlock Text="What can be approved?" FontSize="14" FontWeight="SemiBold" Margin="0,12,0,5"/>
-      <TextBlock TextWrapping="Wrap" LineHeight="19" Text="After two minutes without keyboard or mouse input, Relay can approve specific local commands for time, time zone, working folder or version. No file changes, network grants or permanent approvals."/>
+      <TextBlock TextWrapping="Wrap" LineHeight="19" Text="After the idle delay in Planner → Connect, Relay can approve exact read-only checks for time, location, locale, version or processor count. No file changes, network grants or permanent approvals."/>
       <TextBlock Margin="0,9,0,0" TextWrapping="Wrap" LineHeight="19" Text="Relay needs a shared Codex approval feed. For ChatGPT’s own broader review, select Approve for me under the chat box. That setting works independently of Relay."/>
       <TextBlock Margin="0,9,0,0" TextWrapping="Wrap" LineHeight="19" Text="Usage insights checks up to eight recent local chats and may show a short prompt excerpt. Suggestions are generated locally. For privacy, close Insights before sharing your screen."/>
       <TextBlock Margin="0,9,0,10" TextWrapping="Wrap" LineHeight="19" Text="The tray icon restores the panel. Closing with X exits Relay. Use Planner for overnight settings, the coach, the report and Connect. Relay saves local preferences, hashed task keys, status events and usage samples. Sharing and phone alerts are optional."/>

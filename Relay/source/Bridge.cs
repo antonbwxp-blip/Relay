@@ -45,7 +45,7 @@ internal static class Bridge {
         switch(m.S("method")){
             case "initialize":
                 string requested=m.M("params").S("protocolVersion");
-                result=new{protocolVersion=new[]{"2024-11-05","2025-03-26","2025-06-18","2025-11-25"}.Contains(requested)?requested:"2025-06-18",capabilities=new{tools=new{}},serverInfo=new{name="relay-windows",version="2.0.0"}};break;
+                result=new{protocolVersion=new[]{"2024-11-05","2025-03-26","2025-06-18","2025-11-25"}.Contains(requested)?requested:"2025-06-18",capabilities=new{tools=new{}},serverInfo=new{name="relay-windows",version="2.1.0"}};break;
             case "ping":result=new{};break;
             case "tools/list":
                 result=new{tools=new[]{

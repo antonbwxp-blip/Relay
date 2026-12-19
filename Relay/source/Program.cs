@@ -16,8 +16,8 @@ using Drawing=System.Drawing;
 
 [assembly:AssemblyTitle("Relay for ChatGPT")]
 [assembly:AssemblyDescription("Local task and usage monitor for Windows")]
-[assembly:AssemblyVersion("2.0.0.0")]
-[assembly:AssemblyFileVersion("2.0.0.0")]
+[assembly:AssemblyVersion("2.1.0.0")]
+[assembly:AssemblyFileVersion("2.1.0.0")]
 
 namespace Relay {
 internal sealed class Panel {
@@ -27,7 +27,7 @@ internal sealed class Panel {
     bool dark,autoShow,seenTarget;
     IntPtr target;
     long tick,lastPush;
-    string alert="";
+    string alert="",lastSent="";
     bool wasStopped;
     void Theme(){
         dark=Desktop.Dark(watch.Plan.Theme);
@@ -64,11 +64,12 @@ internal sealed class Panel {
         wasStopped=watch.Plan.Ended;
         if(!v.Online)return;
         string key=String.Join(",",v.Chats.Where(x=>x.Needs).Select(x=>x.Id+x.Status).OrderBy(x=>x));
-        if(key==""||key==alert){alert=key;return;}
+        if(key==""){alert=lastSent="";return;}
         if(v.Checked+20<J.Now)return;
-        alert=key;tray.ShowBalloonTip(5500,"Relay","A desktop task needs your attention.",Forms.ToolTipIcon.Info);
+        if(key!=alert){alert=key;tray.ShowBalloonTip(5500,"Relay","A desktop task needs your attention.",Forms.ToolTipIcon.Info);}
         var topic=watch.Plan.Topic;
-        if(topic!=""&&J.Now-lastPush>=300){
+        if(topic!=""&&lastSent!=key&&J.Now-lastPush>=300){
+            lastSent=key;
             lastPush=J.Now;
             System.Threading.Tasks.Task.Run(()=>{if(watch.Plan.Topic==topic&&!Desktop.Push(topic,false))watch.Events.Enqueue("Phone alert failed. Check Connect.");});
         }
@@ -90,7 +91,7 @@ internal sealed class Panel {
         T("Tag").Text=compact?Small(watch.Screen):"for ChatGPT";
         B("Fold").Content=compact?"\uE70D":"\uE70E";B("Fold").ToolTip=compact?"Full view":"Compact view";Fit();
     }
-    string Small(View v){int left=Planner.Left(v.Usage);return watch.Pause?"Paused":watch.Plan.Ended?"Hold":left<0?"Offline":left+"% left";}
+    string Small(View v){int left=Planner.Left(v.Usage);return watch.Pause?"Paused":watch.Plan.Ended?"Hold":v.Needs>0?"Review":left<0?"Offline":left+"% left";}
     void Fit(){
         var r=SystemParameters.WorkArea;
         Get<ScrollViewer>("AllScroll").MaxHeight=Math.Max(120,r.Height-18);
@@ -116,6 +117,8 @@ internal sealed class Panel {
         B("Quit").Click+=(s,e)=>w.Close();
         B("Pause").Click+=(s,e)=>Pause();
         B("Refresh").Click+=(s,e)=>{watch.Retry=true;watch.Kick();T("CheckedAt").Text="Checking...";};
+        B("Reconnect").Click+=(s,e)=>{if(watch.Pause){T("Debug").Text="Resume monitoring first.";return;}watch.Reconnect=true;watch.Retry=true;watch.Kick();T("Debug").Text="Reconnecting...";};
+        B("CopyStatus").Click+=(s,e)=>{try{Clipboard.SetText(Diagnostic(prior??watch.Screen));B("CopyStatus").Content="Copied";}catch{B("CopyStatus").Content="Try again";}};
         B("Info").Click+=(s,e)=>Navigate(!help,false);
         B("Learn").Click+=(s,e)=>Navigate(false,!insights);
         B("Prev").Click+=(s,e)=>Change(-1);
@@ -189,6 +192,11 @@ internal sealed class Panel {
         tray.Visible=true;
         w.Show();
         Paint(watch.Screen);
+        View sampleReview=new View{Shared=true,Online=true,Mode="Shared session",State="Review needed",Needs=1,Feed=1,Subscriptions=1};
+        sampleReview.Rows.Add(new Row{Id="019abcd1-12a4-7890-9345-000000000002",Name="Private title",Detail="Network request needs your review",Action="Open"});
+        Paint(sampleReview);string report=Diagnostic(sampleReview);
+        if(report.Contains("Private title")||report.Contains("019abcd1")||!report.Contains("Network request"))throw new Exception("Diagnostic privacy");
+        Paint(watch.Screen);
         double full=w.ActualHeight;
         Fold();if(w.ActualHeight>=full)throw new Exception("Compact view did not resize");
         Fold();B("Info").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -261,7 +269,18 @@ internal sealed class Panel {
             var item=Label(line,12,false,"#405957");item.Margin=new Thickness(0,2,0,4);a.Children.Add(item);
         }
     }
+    internal string Diagnostic(View v){
+        return "Relay 2.1   /   "+v.Mode+"   /   "+v.State+"\n"+
+            "Desktop chats "+v.Chats.Count+"   •   filtered "+v.Excluded+"   •   active "+v.Active+"\n"+
+            "Live subscriptions "+v.Subscriptions+"   •   requests "+v.Feed+"\n"+
+            "Away approvals "+(watch.Approvals?"on":"off")+"   •   delay "+watch.Plan.Delay+"s\n"+
+            "Waiting for usage "+v.Waiting+"   •   review "+v.Needs+"\n"+
+            "Last review   "+(v.LastReview==""?"None this session":v.LastReview)+"\n"+
+            (v.Online?(v.Shared?"Shared service connected.":"Local only. Live approvals unavailable."):v.Sub)+
+            String.Concat(v.Rows.Where(r=>r.Action=="Open").Take(5).Select(r=>"\n• "+r.Detail));
+    }
     void Paint(View v){
+        T("Debug").Text=Diagnostic(v);
         prior=v;PaintStats(v);
         T("Tag").Text=compact?Small(v):"for ChatGPT";
         T("Counts").Text=v.Online?v.Active+" active   /   "+v.Waiting+" waiting   /   "+v.Needs+" for review\n"+v.Forecast:"";
@@ -290,12 +309,12 @@ internal sealed class Panel {
                 if(J.Id(row.Id)){string id=row.Id;content.Cursor=Cursors.Hand;content.ToolTip="Open the local conversation";content.MouseLeftButtonUp+=(s,e)=>Desktop.Open(id);}
                 content.Children.Add(Label(row.Name,14,true,"#1B3437"));
                 string detail=row.Detail+(row.Due>J.Now?"  ·  "+J.TimeLeft(row.Due):"");
-                var note=Label(detail,12,false,"#536D68");note.Margin=new Thickness(0,3,0,0);
+                var note=Label(detail,12,false,"#536D68");note.TextWrapping=TextWrapping.Wrap;note.Margin=new Thickness(0,3,0,0);
                 content.Children.Add(note);grid.Children.Add(content);
                 if(row.Action!=""){
                     var b=new Button{Content=row.Action,Foreground=Color("#006251"),Background=Color("#E8F3EB"),FontSize=12,VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Right};
                     Row captured=row.Copy();
-                    b.Click+=(s,e)=>{watch.Commands.Enqueue(captured);watch.Kick();b.IsEnabled=false;};
+                    b.Click+=(s,e)=>{if(captured.Action=="Open"){Desktop.Open(captured.Id);return;}watch.Commands.Enqueue(captured);watch.Kick();b.IsEnabled=false;};
                     grid.Children.Add(b);
                 }
                 host.Children.Add(grid);

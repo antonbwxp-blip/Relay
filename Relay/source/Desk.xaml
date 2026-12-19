@@ -67,6 +67,8 @@
      <CheckBox x:Name="Auto" Content="Start in the tray at Windows sign-in"/>
      <TextBlock Style="{StaticResource Note}" Text="In tray mode Relay appears when ChatGPT opens. Moving or renaming Relay.exe requires enabling startup again."/>
      <StackPanel Orientation="Horizontal"><TextBlock Text="Appearance" VerticalAlignment="Center" Margin="0,0,10,0"/><ComboBox x:Name="Theme" Width="150" Height="30" VerticalContentAlignment="Center"/></StackPanel>
+     <StackPanel Orientation="Horizontal" Margin="0,13,0,0"><TextBlock Text="Away approval delay" VerticalAlignment="Center" Margin="0,0,10,0"/><ComboBox x:Name="Delay" Width="136" Height="30" VerticalContentAlignment="Center"/></StackPanel>
+     <TextBlock Style="{StaticResource Note}" Text="Applies only to verified one-time checks on a shared connection. File edits, access grants and questions always wait for you."/>
      <CheckBox x:Name="Transient" Content="Retry eligible connection failures once" Margin="0,15,0,3"/>
      <TextBlock Style="{StaticResource Note}" Text="After 90 seconds, only for a new, failed text request with no recorded output or actions. A quiet task gets a warning after 15 minutes. Relay never restarts a running task."/>
      <TextBlock Text="Phone alerts" Style="{StaticResource Heading}"/>
@@ -83,6 +85,6 @@
     </StackPanel></ScrollViewer>
    </TabItem>
   </TabControl>
-  <TextBlock x:Name="Status" Grid.Row="2" Margin="0,8,0,0" Foreground="#006B5A" FontWeight="SemiBold" FontSize="13" Text="Relay 2.0   /   Windows preview"/>
+  <TextBlock x:Name="Status" Grid.Row="2" Margin="0,8,0,0" Foreground="#006B5A" FontWeight="SemiBold" FontSize="13" Text="Relay 2.1   /   Windows preview"/>
  </Grid>
 </Window>

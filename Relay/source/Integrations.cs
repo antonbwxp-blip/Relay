@@ -85,7 +85,7 @@ internal static class Desktop {
     internal static string Catalog(string root,string exe){
         string plugin=Path.Combine(root,"plugins","relay");
         Bridge.Put(Path.Combine(root,".agents","plugins","marketplace.json"),J.Write(new{name="relay-local",@interface=new{displayName="Relay for Windows"},plugins=new[]{new{name="relay",source=new{source="local",path="./plugins/relay"},policy=new{installation="AVAILABLE",authentication="ON_INSTALL"},category="Productivity"}}}));
-        Bridge.Put(Path.Combine(plugin,".codex-plugin","plugin.json"),J.Write(new{name="relay",version="2.0.0",description="Check local Relay usage and propose an overnight plan.",mcpServers="./.mcp.json",@interface=new{displayName="Relay",shortDescription="Usage and overnight planning"}}));
+        Bridge.Put(Path.Combine(plugin,".codex-plugin","plugin.json"),J.Write(new{name="relay",version="2.1.0",description="Check local Relay usage and propose an overnight plan.",mcpServers="./.mcp.json",@interface=new{displayName="Relay",shortDescription="Usage and overnight planning"}}));
         Bridge.Put(Path.Combine(plugin,".mcp.json"),J.Write(new{mcpServers=new{relay=new{command=exe,args=new string[0]}}}));
         return root;
     }

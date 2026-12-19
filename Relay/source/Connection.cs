@@ -144,7 +144,7 @@ internal class Rpc:IService {
             rpc.child.BeginErrorReadLine();
             var t=Task.Run(()=>new Wire(rpc.child,shared));if(!t.Wait(3500))throw new TimeoutException();rpc.wire=t.Result;
             new Thread(rpc.Pump){IsBackground=true,Name="Relay read loop"}.Start();
-            rpc.Call("initialize",new{clientInfo=new{name="relay_windows",title="Relay",version="2.0.0"},capabilities=new{experimentalApi=true,requestAttestation=false}},40000);
+            rpc.Call("initialize",new{clientInfo=new{name="relay_windows",title="Relay",version="2.1.0"},capabilities=new{experimentalApi=true,requestAttestation=false}},40000);
             rpc.wire.Send(new{method="initialized"});
             return rpc;
         }catch{rpc.Dispose();throw;}
@@ -167,16 +167,7 @@ internal class Rpc:IService {
                             Counts c=Counts.Read(p.M("tokenUsage").M("total"));
                             if(c!=null&&J.Id(p.S("threadId"))&&counters.Count<100)counters[p.S("threadId")]=c;
                         }
-                        if(m.S("method")=="turn/started")stops.Remove(p.S("threadId"));
-                        if(m.S("method")=="turn/completed"&&Rule.Limit(p.M("turn"))&&stops.Count<128){
-                            Map stopped=p.M("turn");
-                            stops[p.S("threadId")]=new Map{{"id",stopped.S("id")},{"status","failed"},{"error",stopped.M("error")},{"completedAt",stopped.N("completedAt",J.Now)}};
-                        }
-                        if(m.S("method")=="serverRequest/resolved")prompts.Remove(J.Write(p.V("requestId")));
-                        if(m.S("method")=="turn/completed"||m.S("method")=="thread/closed"){
-                            foreach(string key in prompts.Where(x=>x.Value.M("params").S("threadId")==p.S("threadId")).Select(x=>x.Key).ToArray())prompts.Remove(key);
-                        }
-                        if(m.V("id")!=null&&m.S("method")=="item/commandExecution/requestApproval"&&prompts.Count<64)prompts[J.Write(m.V("id"))]=m;
+                        Observe(m);
                     }
                 }
             }
@@ -184,8 +175,45 @@ internal class Rpc:IService {
             dead=true;lock(waits)foreach(var t in waits.Values)t.TrySetCanceled();
         }
     }
+    internal Action Changed;
+    internal void Observe(Map m){
+        lock(prompts){
+            Map p=m.M("params");string id=p.S("threadId"),method=m.S("method");
+            if(!J.Id(id))return;
+            if(method=="turn/started"||method=="thread/closed")stops.Remove(id);
+            if(method=="turn/completed"){
+                Map stopped=p.M("turn");
+                if(Rule.Limit(stopped)&&stops.Count<128)
+                    stops[id]=new Map{{"id",stopped.S("id")},{"status","failed"},{"error",stopped.M("error")},{"completedAt",stopped.N("completedAt",J.Now)}};
+                else if(stopped.S("status")!="failed"||stopped.M("error").S("codexErrorInfo")!="")stops.Remove(id);
+            }
+            if(method=="error"&&false.Equals(p.V("willRetry"))&&stops.Count<128){
+                var failed=new Map{{"id",p.S("turnId")},{"status","failed"},{"error",p.M("error")},{"completedAt",J.Now}};
+                if(Rule.Limit(failed))stops[id]=failed;
+            }
+            if(method=="serverRequest/resolved"){
+                string key=J.Write(p.V("requestId"));Map existing;
+                if(prompts.TryGetValue(key,out existing)&&existing.M("params").S("threadId")==id)prompts.Remove(key);
+            }
+            if(method=="turn/completed"||method=="turn/started"||method=="thread/closed"||method=="item/completed"){
+                foreach(var x in prompts.Where(y=>y.Value.M("params").S("threadId")==id).ToArray()){
+                    Map data=x.Value.M("params");
+                    string turn=p.M("turn").S("id");
+                    if(method=="thread/closed"||
+                       (method=="turn/started"&&data.S("turnId")!=turn)||
+                       (method=="turn/completed"&&data.S("turnId")==turn)||
+                       (method=="item/completed"&&p.S("turnId")==data.S("turnId")&&data.S("itemId")!=""&&p.M("item").S("id")==data.S("itemId")))prompts.Remove(x.Key);
+                }
+            }
+            bool prompt=m.V("id")!=null&&new[]{"item/commandExecution/requestApproval","item/fileChange/requestApproval","item/permissions/requestApproval","mcpServer/elicitation/request","item/tool/requestUserInput","tool/requestUserInput","applyPatchApproval","execCommandApproval"}.Contains(method);
+            if(prompt&&prompts.Count<96)prompts[J.Write(m.V("id"))]=m;
+            if(prompt||method=="serverRequest/resolved"||method=="thread/status/changed"||method=="turn/completed"||method=="error"){
+                Action wake=Changed;if(wake!=null)wake();
+            }
+        }
+    }
     public Map Stopped(string thread,string turn){
-        lock(prompts){Map value;return stops.TryGetValue(thread,out value)&&value.S("id")==turn?value:null;}
+        lock(prompts){Map value;return stops.TryGetValue(thread,out value)&&(turn==null||value.S("id")==turn)?value:null;}
     }
     public Map Call(string method,object parameters,int timeout=8500){
         if(dead)throw new IOException();
@@ -203,7 +231,7 @@ internal class Rpc:IService {
     public bool Accept(Map m){
         lock(prompts){
             string key=J.Write(m.V("id"));Map current;
-            if(!Shared || !prompts.TryGetValue(key,out current)||current!=m)return false;
+            if(!Shared||dead||m.S("method")!="item/commandExecution/requestApproval"||!prompts.TryGetValue(key,out current)||current!=m)return false;
             prompts.Remove(key);wire.Send(new{id=m.V("id"),result=new{decision="accept"}});return true;
         }
     }

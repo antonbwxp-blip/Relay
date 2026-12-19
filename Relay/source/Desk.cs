@@ -75,6 +75,9 @@ internal class Desk {
             try{Desktop.Auto=Check("Auto").IsChecked==true;Tell("Startup setting updated.");}
             catch{Check("Auto").IsChecked=Desktop.Auto;Tell("Windows could not save startup settings.");}
         };
+        int[] delays={30,60,120,300};Combo("Delay").ItemsSource=new[]{"30 seconds","1 minute","2 minutes","5 minutes"};
+        Combo("Delay").SelectedIndex=Array.IndexOf(delays,plan.Delay);
+        Combo("Delay").SelectionChanged+=(s,e)=>{int index=Combo("Delay").SelectedIndex;if(loaded&&index>=0){plan.Delay=delays[index];watch.Kick();}};
         Check("Transient").IsChecked=plan.Network;Check("Transient").Click+=(s,e)=>{plan.Network=Check("Transient").IsChecked==true;watch.Retry=true;watch.Kick();};
         B("StartNight").Click+=(s,e)=>StartNight();
         B("Day").Click+=(s,e)=>{plan.Day();edited=false;Tell("Day mode. All eligible chats can resume unless set to Hold.");watch.Kick();};

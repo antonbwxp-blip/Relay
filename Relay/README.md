@@ -1,4 +1,4 @@
-# Relay 2.0 for Windows | Testing edition
+# Relay 2.1 for Windows | Testing edition
 
 Relay is an independent companion for supported local ChatGPT Work and Codex conversations on Windows x64. The ZIP contains an unsigned portable desktop app, an optional local plugin executable and the buildable source. No administrator access is required by Relay.
 
@@ -9,6 +9,15 @@ Relay is an independent companion for supported local ChatGPT Work and Codex con
 3. Look for Shared session or Local session. If neither appears, check the signed-in account, the Microsoft Store app version and whether a local Codex conversation is available. A shared session is needed for approval requests. An unsupported account or missing permission signal can leave a retry on hold.
 4. Try the compact arrow. It shows the lower remaining percentage from the available usage windows. Dragging the title bar detaches Relay. Click a task name to open its local Codex conversation if the desktop link handler is installed.
 5. Open Planner. The four tabs are Planner, Coach, Report and Connect. Try Coach with a draft. No prompt is sent by the editor. Click Copy draft after checking the result. The main panel's Usage insights shows the data behind the suggestions.
+
+## If a task is waiting for approval
+
+A permission request pauses an existing turn. Sending a new message cannot answer it. In Shared session, Relay subscribes to active tasks, checks for outstanding requests, and verifies current account, task, turn, reviewer, idle time and permissions again before a one-time reply. The last review and whether the approval wait cleared appear in Report. A cleared wait alone is not proof that the requested operation succeeded.
+
+* Open Help to inspect the number of active subscriptions and requests. If Relay says Local session or shows no live approval details, open the relevant desktop conversation and try Reconnect. Some app versions do not forward requests to other clients. Relay cannot answer what it cannot verify.
+* Set the idle delay in Planner > Connect. Choose 30 seconds, one minute, two minutes (default) or five minutes. Input anywhere on the PC restarts this timer.
+* The monitor shows Open for pending reviews. This opens the chat for you to make the decision. A file change, network request, general access grant, unsupported command, extra privilege or answer stays manual. A prompt with several choices is eligible only for an exact permitted check with an explicit one-time option. Relay never selects a permanent or session-wide rule.
+* Help > Copy status copies a local diagnostic summary without chat titles, identifiers, paths, command arguments, or prompt text. It never uploads the summary automatically.
 
 ## Before leaving your desk
 
@@ -22,7 +31,7 @@ Report records observed status changes, including completed turns, approvals, fa
 
 ## How recovery works
 
-Relay verifies the package identity and uses the bundled Codex tools. It checks up to 32 recent desktop conversations plus pending tasks. It looks for the most recent structured usage failure or an exact matching legacy terminal error record. It ignores ordinary message text, cancellations and policy refusals. It waits for a known reset when present and for a fresh positive ordinary-usage response. It never buys usage or switches accounts or models.
+Relay verifies the package identity and uses the bundled Codex tools. It checks up to 64 recent desktop conversations plus pending tasks. It looks for the most recent structured usage failure or an exact matching legacy terminal error record. It ignores ordinary message text, cancellations and policy refusals. It waits for a known reset when present and for a fresh positive ordinary-usage response. It never buys usage or switches accounts or models.
 
 Relay rechecks the account, latest turn, quota and message queue, then saves a receipt and asks Codex to queue the following text in that chat.
 
@@ -32,7 +41,7 @@ Relay distinguishes a queued message from a matching active, completed, interrup
 
 Connection retries are off initially. In Connect you can enable one attempt after at least 90 seconds for a newly failed connection with a verified text-only turn and no recorded tool calls or responses. Missing history prevents this action. A task with no observed progress for 15 minutes is flagged for review. Relay does not kill processes or restart active work.
 
-Away approvals start enabled and the setting is saved. After two idle minutes, Relay may accept an exact, single-use local check of the time, time zone, current folder, PowerShell version or Windows version. Only structured manual-review requests on a shared session qualify. No screen clicking, natural-language approval, network grant, file change, generic shell permission or permanent permission. The limit is six per hour within a run. The original app's separate review settings remain in effect.
+Away approvals start enabled and the setting is saved. After the idle delay, Relay may accept an exact, single-use local check of time, time zone, current folder, culture, UI culture, Windows or PowerShell version, processor count or OS bitness. Only structured manual-review requests on a shared session qualify. No screen clicking, natural-language approval, network grant, file change, generic shell permission or permanent permission. The limit is six per hour within a run. The original app's separate review settings remain in effect.
 
 ## Usage and privacy
 

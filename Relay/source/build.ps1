@@ -80,4 +80,4 @@ Write-Output "PASS: packaged MCP tool discovery"
 $exe = (Get-Item -LiteralPath ..\Relay.exe).FullName
 $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
 [IO.File]::WriteAllText("$exe.sha256", "$hash  Relay.exe", [Text.Encoding]::ASCII)
-Write-Output "Relay 2.0  /  SHA256 $hash"
+Write-Output "Relay 2.1  /  SHA256 $hash"

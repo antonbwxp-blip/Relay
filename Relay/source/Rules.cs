@@ -116,9 +116,11 @@ internal static class Rule {
         foreach(string shell in new[]{cmd,"\""+cmd+"\""}){
             if(String.Equals(command,shell+" /d /c ver",StringComparison.OrdinalIgnoreCase))return "Windows version";
         }
-        foreach(string shell in new[]{ps,"\""+ps+"\""}){
-            foreach(string args in new[]{" -NoProfile -Command "," -NoLogo -NoProfile -NonInteractive -Command "," -NoProfile -NonInteractive -Command "}){
-                foreach(string body in new[]{"Get-Date","Get-Location","Get-TimeZone","$PSVersionTable.PSVersion"}){
+        string pwsh=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),@"PowerShell\7\pwsh.exe");
+        foreach(string shell in new[]{ps,"\""+ps+"\"",pwsh,"\""+pwsh+"\""}){
+            if(shell.Trim('"')==pwsh&&(!Path.IsPathRooted(pwsh)||shell==pwsh))continue;
+            foreach(string args in new[]{" -NoProfile -Command "," -NoLogo -NoProfile -NonInteractive -Command "," -NoProfile -NonInteractive -Command "," -NoLogo -NoProfile -Command "," -NoProfile -c "," -NoLogo -NoProfile -NonInteractive -c "}){
+                foreach(string body in new[]{"Get-Date","Get-Location","Get-TimeZone","$PSVersionTable.PSVersion","Get-Culture","Get-UICulture","[Environment]::OSVersion.Version","[Environment]::ProcessorCount","[Environment]::Is64BitOperatingSystem"}){
                     foreach(string literal in new[]{body,"\""+body+"\"","'"+body+"'"}){
                         if(String.Equals(command,shell+args+literal,StringComparison.OrdinalIgnoreCase))return body=="$PSVersionTable.PSVersion"?"PowerShell version":body;
                     }
@@ -127,14 +129,55 @@ internal static class Rule {
         }
         return null;
     }
-    internal static string CheckRequest(Map request,string thread,string turn,long idle){
+    // A host may offer an optional policy change alongside the single-use choice.
+    // Inspect the shape, but never return the suggested rule to the server.
+    static bool Choices(Map p){
+        object[] options=p.A("availableDecisions");
+        if(options==null||!options.Contains("accept"))return false;
+        if(p.V("proposedExecpolicyAmendment")!=null){
+            object[] policy=p.A("proposedExecpolicyAmendment");
+            if(policy==null||policy.Length==0||policy.Any(x=>!(x is string)))return false;
+        }
+        foreach(object d in options){
+            if(d is string){
+                if(!new[]{"accept","acceptForSession","decline","cancel"}.Contains((string)d))return false;
+            }else{
+                Map opt=d as Map;
+                if(opt==null||opt.Count!=1||opt.M("acceptWithExecpolicyAmendment").A("execpolicy_amendment")==null)return false;
+            }
+        }
+        return true;
+    }
+    internal static string ManualReason(Map request){
         Map p=request.M("params");
-        if(idle<120 || request.S("method")!="item/commandExecution/requestApproval" ||
-            !J.Id(thread)||!J.Id(turn)||p.S("threadId")!=thread||p.S("turnId")!=turn||p.S("kind")!="command"||p.S("itemId")==""||
+        switch(request.S("method")){
+            case "item/tool/requestUserInput":case "tool/requestUserInput":return "ChatGPT needs your answer";
+            case "item/fileChange/requestApproval":case "applyPatchApproval":return "File change needs your review";
+            case "item/permissions/requestApproval":return "Access grant needs your review";
+            case "mcpServer/elicitation/request":return "Connected app needs your review";
+            case "item/commandExecution/requestApproval":
+                if(p.V("networkApprovalContext")!=null||p.V("proposedNetworkPolicyAmendments")!=null)return "Network request needs your review";
+                if(p.V("additionalPermissions")!=null)return "Extra permissions need your review";
+                if(p.S("kind")=="humanCommand")return "Human approval required";
+                if(p.V("approvalId")!=null)return "Separate callback needs your review";
+                if(SafeCommand(p.S("command"))==null)return "Command outside read-only list";
+                if(!Choices(p))return "No verified one-time choice";
+                return "Cannot verify this request";
+            default:return "Review in ChatGPT";
+        }
+    }
+    internal static string CheckRequest(Map request,string thread,string turn,long idle,int delay=120){
+        if(delay<30||idle<delay)return null;
+        return Inspect(request,thread,turn);
+    }
+    internal static string Inspect(Map request,string thread,string turn){
+        Map p=request.M("params");
+        if(p==null || request.S("method")!="item/commandExecution/requestApproval" ||
+            !J.Id(thread)||!J.Id(turn)||p.S("threadId")!=thread||p.S("turnId")!=turn||(p.ContainsKey("kind")&&p.S("kind")!="command")||p.S("itemId")==""||
             p.V("approvalId")!=null || p.V("networkApprovalContext")!=null || p.V("additionalPermissions")!=null ||
-            p.V("proposedNetworkPolicyAmendments")!=null || p.V("proposedExecpolicyAmendment")!=null ||
-            (p.V("environmentId")!=null&&p.S("environmentId")!="local") || p.A("availableDecisions")==null ||
-            !p.A("availableDecisions").Contains("accept") || p.A("availableDecisions").Any(v=>!(v is string)) ||
+            p.V("proposedNetworkPolicyAmendments")!=null ||
+            (p.V("environmentId")!=null&&p.S("environmentId")!="local") || !Choices(p) ||
+            (p.V("commandActions")!=null&&p.A("commandActions")==null) ||
             (p.A("commandActions")!=null&&p.A("commandActions").Length>1))return null;
         string[] keys={"kind","threadId","turnId","itemId","startedAtMs","approvalId","environmentId","reason","command","cwd","commandActions","additionalPermissions","proposedExecpolicyAmendment","proposedNetworkPolicyAmendments","networkApprovalContext","availableDecisions"};
         if(p.Keys.Any(k=>!keys.Contains(k)))return null;
