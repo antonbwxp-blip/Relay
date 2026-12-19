@@ -39,6 +39,9 @@ internal static class Host {
             WorkingDirectory=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
         };
         psi.EnvironmentVariables["RUST_LOG"]="error";
+        // Framework can prepend a UTF-8 BOM to redirected stdin on a UTF-8 console.
+        // JSON-RPC and the proxy handshake must both start at byte zero.
+        try{if(Console.InputEncoding.CodePage==65001&&Console.InputEncoding.GetPreamble().Length!=0)Console.InputEncoding=new UTF8Encoding(false);}catch(IOException){}
         var p=new Process{StartInfo=psi};p.Start();return p;
     }
     internal static string Queue(string exe,string id){
@@ -64,7 +67,7 @@ internal class Wire {
     static string Accept(string key){using(var h=SHA1.Create())return Convert.ToBase64String(h.ComputeHash(Encoding.ASCII.GetBytes(key+"258EAFA5-E914-47DA-95CA-C5AB0DC85B11")));}
     internal Wire(Process p,bool shared){
         ws=shared;input=p.StandardOutput.BaseStream;output=p.StandardInput.BaseStream;
-        if(!ws){reader=new StreamReader(input,Encoding.UTF8);output.WriteByte(10);output.Flush();return;}
+        if(!ws){reader=new StreamReader(input,Encoding.UTF8);return;}
         string key=Convert.ToBase64String(Guid.NewGuid().ToByteArray());
         byte[] bytes=Encoding.ASCII.GetBytes("GET / HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: "+key+"\r\nSec-WebSocket-Version: 13\r\n\r\n");
         output.Write(bytes,0,bytes.Length);output.Flush();

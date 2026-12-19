@@ -1,44 +1,55 @@
-# Relay for ChatGPT 1.1
+# Relay 2.0 for Windows | Testing edition
 
-Relay is an independent companion for the ChatGPT Windows app. Its always-on-top panel can be collapsed or moved to the system tray. It works with supported local ChatGPT Work and Codex sessions. Browser chats and cloud-only tasks are outside its scope.
+Relay is an independent companion for supported local ChatGPT Work and Codex conversations on Windows x64. The ZIP contains an unsigned portable desktop app, an optional local plugin executable and the buildable source. No administrator access is required by Relay.
 
-## Start
+## First five minutes
 
-1. Extract the download. Open ChatGPT for Windows, sign in and open the local conversation you want to continue.
-2. Run Relay.exe as your usual user. No administrator privileges, browser extension or separate API key are needed. The executable is unsigned.
-3. Keep the computer awake and ChatGPT open. New usage pauses are watched automatically. Select **Watch** for an earlier pause that is listed. **Skip** suppresses one interruption. **Pause** suspends monitoring and approvals.
-4. Use the pin to change the always-on-top setting. The arrow switches to compact view. Minimize hides the window in the system tray. Click the tray icon to restore it. Closing with X exits Relay.
+1. Exit Relay 1.1 from its tray menu. Extract this whole ZIP to a permanent folder. Keep RelayBridge.exe beside Relay.exe.
+2. Open the ChatGPT Windows app and a local Work or Codex conversation. Open Relay.exe. Leave ChatGPT running and the PC awake. Browser and cloud-only conversations are outside the monitor.
+3. Look for Shared session or Local session. If neither appears, check the signed-in account, the Microsoft Store app version and whether a local Codex conversation is available. A shared session is needed for approval requests. An unsupported account or missing permission signal can leave a retry on hold.
+4. Try the compact arrow. It shows the lower remaining percentage from the available usage windows. Dragging the title bar detaches Relay. Click a task name to open its local Codex conversation if the desktop link handler is installed.
+5. Open Planner. The four tabs are Planner, Coach, Report and Connect. Try Coach with a draft. No prompt is sent by the editor. Click Copy draft after checking the result. The main panel's Usage insights shows the data behind the suggestions.
 
-## What happens after a limit
+## Before leaving your desk
 
-Relay reads usage and local task status through the Codex tools included in supported Windows Store builds. It looks at up to 32 recent interactive conversations, plus tasks already pending. A structured usage error must be the most recent result. An exact terminal error record can also identify a usage stop on older local histories. An unrelated error, a cancellation, or an assistant message mentioning a limit will not trigger a continuation.
+New eligible usage interruptions can resume automatically in Day mode. For testing with observation only, set a chat to Hold or pause Relay globally. Turn off Away approvals on the main panel if you want to review every request yourself. Closing the window exits Relay. Minimize hides it in the notification area.
 
-Relay waits for the known reset and a current positive confirmation of ordinary usage. It waits longer if either monitored window is still blocked. If ChatGPT omits the required confirmation, Relay waits. It does not buy credits, switch accounts, change models or redeem a reset.
+In Planner, choose a priority for each conversation. Hold prevents both retries and approvals. Check the chats for tonight, set a reserve and local stop time, then click Start overnight. The checkboxes alone do not activate the schedule. If you change the selection during the night, restart the plan to apply it. A plan only continues interrupted work. It cannot begin an arbitrary idle conversation. For an older pause, use Watch on the monitor.
 
-Before sending, Relay rechecks the account, conversation, most recent turn and message queue. It saves a local marker before asking Codex to queue this message in the same chat:
+Reserve and priority changes take effect immediately, including in Day mode. Relay considers higher priority eligible tasks first and waits for active work or uncertain delivery. A blocked task can yield to another eligible chat. The reserve is a threshold for new Relay actions based on reported usage. It cannot predict the size of a request or cap a running task. A stop time blocks new Relay actions without stopping ChatGPT's ongoing work or unsending a queued message. After the deadline, a restart during a plan or an account change during a plan, review Report and explicitly restore Day mode or start another plan.
 
-> Please continue the unfinished task from where the usage limit stopped it. Keep the original scope and permissions. Check what is already done before acting. Do not repeat completed actions or treat this as permission for new actions. If finished, stop.
+Report records observed status changes, including completed turns, approvals, failures and unconfirmed delivery. It cannot infer that an entire project is complete. Compare the conversation with the report before relying on it unsupervised.
 
-Delivery can require reopening a chat. A queue confirmation alone cannot establish that the task resumed. Check ChatGPT if the status is uncertain. A failed send is not automatically repeated. Each chat has a 15-minute cooldown and a cap of five attempts per rolling day. Continued work can use your normal plan allowance and retains the permissions already granted to ChatGPT.
+## How recovery works
 
-## Usage insights
+Relay verifies the package identity and uses the bundled Codex tools. It checks up to 32 recent desktop conversations plus pending tasks. It looks for the most recent structured usage failure or an exact matching legacy terminal error record. It ignores ordinary message text, cancellations and policy refusals. It waits for a known reset when present and for a fresh positive ordinary-usage response. It never buys usage or switches accounts or models.
 
-Use **Usage insights** and the arrows to compare up to eight local chats updated in the last seven days, sorted by available total tokens. Counts can cover earlier history as well. The colored bar separates new input, cached input and output. Reasoning tokens are included in output. The largest request is determined by changes in cumulative counts when reliable baselines are available. An incomplete history can leave gaps. The highlighted request may differ from the request with repeated tool failures.
+Relay rechecks the account, latest turn, quota and message queue, then saves a receipt and asks Codex to queue the following text in that chat.
 
-Relay can flag repeated instructions, tool retries, unusually long prompts, large uncached context, substantial reasoning and long generated output. These are heuristics. Input also includes context and tool output. Token totals cannot reveal exact GPU time or the percentage of your plan a particular prompt consumed. Any credit estimate comes from the account service. Use **Copy suggestion** to take a proposed instruction and replace the bracketed text yourself. Nothing is sent automatically by this feature.
+> Please continue the unfinished task from the last interruption. Keep the original scope and permissions. Check what is already done before acting. Do not repeat completed actions or treat this as permission for new actions. If finished, stop.
 
-## Away approvals
+Relay distinguishes a queued message from a matching active, completed, interrupted or failed turn. Unconfirmed delivery needs review. It never automatically resends the same interruption. Receipts limit attempts per chat to one every 15 minutes, two per hour and five per rolling day. Resuming uses normal plan capacity and existing permissions. Skip suppresses one interruption.
 
-The switch starts on for each run. After two minutes without keyboard or mouse input, Relay can accept certain exact read-only local commands once per request. These check the time, time zone, current location, PowerShell version or Windows version. The narrow list uses a system executable path and fixed arguments. No file-edit, upload, deletion, network, shell chain, session-wide approval or human-only request is accepted by Relay. It issues at most six approvals per hour.
+Connection retries are off initially. In Connect you can enable one attempt after at least 90 seconds for a newly failed connection with a verified text-only turn and no recorded tool calls or responses. Missing history prevents this action. A task with no observed progress for 15 minutes is flagged for review. Relay does not kill processes or restart active work.
 
-This requires a shared Codex service that forwards structured requests for an active task using manual review. A local-only connection can monitor tasks but cannot handle approvals. Relay does not click on-screen permission buttons, make choices about natural-language questions or override ChatGPT's own review settings.
+Away approvals start enabled and the setting is saved. After two idle minutes, Relay may accept an exact, single-use local check of the time, time zone, current folder, PowerShell version or Windows version. Only structured manual-review requests on a shared session qualify. No screen clicking, natural-language approval, network grant, file change, generic shell permission or permanent permission. The limit is six per hour within a run. The original app's separate review settings remain in effect.
 
-## Privacy and limits
+## Usage and privacy
 
-Relay reads local chat metadata, usage counters and the tail of matching local session files. Usage insights can show a short prompt excerpt and a title on screen. Only hashed attempt records persist under the current user's LocalAppData folder in RelayForChatGPT/receipts. ChatGPT keeps its usual logs and conversation history. No external model is used to analyze chats. Calls to ChatGPT's service are handled by Codex.
+The forecast learns from intervals with active work and stable usage windows, using up to 180 intervals per window from the past seven days. It needs at least five minutes and a change of at least two percentage points. It extrapolates time to reserve or limit at the recent rate. Other activity on the account can affect the estimate. Quota windows can reset sooner.
 
-This build depends on local interfaces that may vary by Windows app release and account type. If no supported session is available the related action waits. Automated tests use fixtures. They do not prove that every account permits unattended resumption.
+Insights compares up to eight local chats updated within a week. Totals can include older messages. Tokens include cached input, tool results and reasoning where available. They cannot establish GPU time, exact quota cost or whether a task was worthwhile. Prompt excerpts and titles can appear on screen. The Coach uses local heuristics. Check its draft for changes, especially repeated lines or quoted material.
 
-## Build from source
+Relay reads local session metadata, usage and matching local log tails. Preferences, hashed identifiers, receipts, usage samples, event summaries and optional notification settings are stored under %LOCALAPPDATA%\RelayForChatGPT. Clear that folder only after exiting and only if you intend to forget existing retry protection. Report and usage history are bounded. The app does not copy full chats into the report.
 
-The source folder contains a PowerShell build script for the .NET Framework compiler included with supported 64-bit Windows systems. Run build.ps1 from PowerShell. It compiles the application and test program, runs logic and panel checks, generates synthetic previews and records the executable's SHA-256 digest. No real account is used by the tests.
+## Optional integrations
+
+- **Windows**. Connect can register the current executable for your Windows sign-in. It waits in the tray for ChatGPT. Disable this setting before moving or deleting the folder. Appearance follows Windows or your Light or Dark override. Dragging detaches the panel. Re-enable following in Connect.
+- **Phone**. Enable alerts in Connect, subscribe to the generated private topic in the ntfy mobile app and press Test. The public ntfy.sh service receives your IP, topic, timing and a generic message. Anyone with the topic can read or spoof alerts. Disabling and re-enabling creates a different topic. No remote commands are accepted. For supported desktop tasks, use ChatGPT's own Remote tab on your phone to review the actual request. Alerts are rate limited and delivery depends on the service and device settings.
+- **Plugin**. Click Install plugin in Connect, then enable sharing and start a new local Codex chat. Installation registers a local marketplace called relay-local and plugin relay. Try “Use Relay to show my remaining capacity and the largest token counts.” Then try “Propose a plan for task 1 with high priority until 07:00 and a 20% reserve.” Review the draft in Planner. Proposals cannot approve anything or start a schedule automatically.
+- **Sharing**. Local MCP tools offer current status, usage signals and a proposed plan. Titles are off unless selected. Shared summaries live in a per-user local file, can be read by other software under your user account and expire for plugin access after 30 seconds without refresh. A tool response becomes part of the requesting chat. Sharing stops at pause, disconnect or exit. Remove the plugin in Connect before moving the folder.
+- **Compatibility**. Plugin support depends on workspace policy and the bundled CLI. If registration fails, check the Plugins page for relay-local. When permitted, the CLI commands from a terminal with Codex installed are `codex plugin marketplace add "$env:LOCALAPPDATA\RelayForChatGPT\catalog-v2"` and `codex plugin add relay@relay-local` in PowerShell. The catalog is generated when you click Install. Alternatively, configure a local stdio MCP server with the absolute path of RelayBridge.exe and no arguments. Use only one method. No API key or open network port is needed.
+
+## Build and testing
+
+Run source\build.ps1 in PowerShell on 64-bit Windows with .NET Framework 4.8. The script compiles both binaries, exercises test fixtures, renders the sample panels and calculates the executable checksum. Preview images use synthetic data. GitHub CI also checks Windows startup and tests a clean Codex profile. None of those checks exercises a real paid account, live approval prompt, usage reset, phone or personal conversation.

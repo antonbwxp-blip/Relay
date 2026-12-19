@@ -39,6 +39,11 @@ internal static class Checks {
         Check(p.Forecast(quota).Contains("Est."),"active pace");
         p.Bind("a");Check(!p.Forecast(quota).Contains("Est."),"isolate estimates");
         Check(Coach.Optimize(" ","Code",null)=="","empty draft");
+        string start=Event(new{type="task_started",started_at=J.Now});
+        var searches=new Finding();searches.Scan(new StringReader(start+String.Concat(Enumerable.Repeat(J.Write(new{type="response_item",payload=new{type="web_search_call"}})+"\n",8))),false);searches.Explain();
+        Check(searches.Heading=="Many searches","search pattern");
+        var reads=new Finding();reads.Scan(new StringReader(start+String.Concat(Enumerable.Repeat(J.Write(new{type="response_item",payload=new{type="function_call",name="read_file",arguments="section"}})+"\n",3))),false);reads.Explain();
+        Check(reads.Heading=="Repeated file reads","repeated reads");
         Check(Coach.Optimize("Fix the app","Auto",null).Contains("isolation"),"code draft");
         Check(Coach.Optimize("write","Writing",null).Contains("voice"),"writing draft");
         Check(Coach.Optimize("research","Auto",null).Contains("evidence"),"research draft");
@@ -174,12 +179,31 @@ internal static class Checks {
                 Check(mock.Sent==((scenario=="normal"||scenario=="manual")?1:0),"one or zero dispatch "+scenario);
                 Check(mock.Approved==(scenario=="shared request"?1:0),"one or zero approval "+scenario);
             }
+            foreach(string mode in new[]{"order","reserve","night","hold","occupied"}){
+                var fixture=new Scenario(mode);fixture.TurnData["completedAt"]=J.Now+1;
+                fixture.Extra=Obj(fixture.Thread);
+                string firstId=fixture.Thread.S("id"),secondId=Guid.NewGuid().ToString("D");
+                fixture.Extra["id"]=secondId;
+                string queued="";
+                var engine=new Watcher();
+                engine.SetupTest(fixture,receipts,(exe,id)=>{queued+=id;return "Queued.";});
+                engine.StepForTest();
+                engine.Plan.Rank(secondId,3);
+                if(mode=="reserve")engine.Plan.Reserve=90;
+                if(mode=="night")engine.Plan.Start(engine.Plan.Owner,new[]{firstId},J.Now+3600);
+                if(mode=="hold")engine.Plan.Rank(secondId,0);
+                if(mode=="occupied")fixture.Thread["status"]=Obj(new{type="active"});
+                fixture.Recovered=true;
+                engine.StepForTest();engine.StepForTest();
+                string expected=mode=="order"?secondId:mode=="hold"||mode=="night"?firstId:"";
+                Check(queued==expected,"scheduler "+mode);
+            }
             foreach(var file in Directory.GetFiles(dir,"*.stamp"))File.Delete(file);Directory.Delete(dir);
             Console.WriteLine("PASS: "+count+" checks");return 0;
         }catch(Exception e){Console.Error.WriteLine("FAILED: "+e);return 1;}
     }
     class Scenario:IService{
-        internal Map Thread,TurnData,Request;
+        internal Map Thread,TurnData,Request,Extra;
         internal string Mode;
         internal int Sent,Approved;
         internal bool Recovered;
@@ -201,7 +225,7 @@ internal static class Checks {
             switch(method){
                 case "account/read":return Obj(new{account=new{type="chatgpt",email=Mode=="wrong account"&&Recovered?"b":"a"}});
                 case "account/rateLimits/read":return Obj(new{ordinaryUsageAllowed=Mode=="unknown"?(bool?)null:Recovered,rateLimits=new{primary=new{usedPercent=Recovered?10:100}}});
-                case "thread/list":return Obj(new{data=Mode=="archived"&&Recovered?new Map[0]:new[]{Thread}});
+                case "thread/list":return Obj(new{data=Mode=="archived"&&Recovered?new Map[0]:Extra!=null?new[]{Thread,Extra}:new[]{Thread}});
                 case "thread/turns/list":return Obj(new{data=new[]{TurnData}});
                 case "thread/queue/list":return Obj(new{data=Mode=="queued"?new[]{"item"}:new string[0]});
                 case "thread/resume":return Obj(new{thread=Thread,approvalsReviewer="user"});
