@@ -327,6 +327,18 @@ internal class Program {
     [STAThread]static int Main(string[] args){
 #if TEST
         if(args.Length==1&&args[0]=="--self-test")return Checks.Run();
+        if(args.Length==3&&args[0]=="--catalog"){
+            Desktop.Catalog(args[1],args[2]);return 0;
+        }
+        if(args.Length==2&&args[0]=="--protocol"){
+            using(var rpc=Rpc.Open(args[1],false)){
+                if(rpc.Call("account/read",new{refreshToken=false}).M("account")!=null)throw new Exception("Expected an empty profile");
+                var rows=rpc.Call("thread/list",new{archived=false,currentAccountOnly=true,sortKey="updated_at",limit=32});
+                if(rows.A("data")==null)throw new Exception("No thread list");
+                Console.WriteLine("PASS: actual Codex stdio and thread list in blank profile");
+            }
+            return 0;
+        }
         if(args.Length==1&&args[0]=="--probe")return Checks.Probe();
         if(args.Length==1&&args[0]=="--check-panel"){
             try{var hostApp=new Application();new Panel().TestPanel(hostApp);return 0;}

@@ -38,3 +38,43 @@ jobs:
             Relay/source/*.xaml
             Relay/source/*.manifest
             Relay/source/build.ps1
+      - name: Check the packaged process and real Codex plugin lifecycle in an isolated profile
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $app = Start-Process -FilePath (Resolve-Path Relay\Relay.exe).Path -WindowStyle Hidden -PassThru
+          try {
+            if (-not $app.WaitForInputIdle(15000)) { throw "App did not start" }
+            Start-Sleep -Seconds 2
+            $app.Refresh()
+            if ($app.HasExited) { throw "App exited unexpectedly" }
+            Write-Output "PASS: Windows app starts"
+          } finally {
+            if (-not $app.HasExited) { $app.Kill() }
+          }
+          $bridge = (Resolve-Path Relay\RelayBridge.exe).Path
+          $test = (Resolve-Path Relay\source\RelayTests.exe).Path
+          $env:CODEX_HOME = Join-Path $env:RUNNER_TEMP 'blank'
+          $dir = Join-Path $env:RUNNER_TEMP 'Codex probe'
+          $catalog = Join-Path $dir 'catalog'
+          New-Item -ItemType Directory -Path $dir,$env:CODEX_HOME | Out-Null
+          Set-Location -LiteralPath $dir
+          & $test --catalog $catalog $bridge
+          if ($LASTEXITCODE) { throw "Catalog" }
+          npm install --ignore-scripts --no-audit --no-fund @openai/codex@0.179.0
+          if ($LASTEXITCODE) { throw 'npm' }
+          $cli = (Get-ChildItem -Path node_modules -Filter codex.exe -Recurse | Where-Object { $_.FullName -match 'x86_64-pc-windows' } | Select-Object -First 1).FullName
+          if (-not $cli) { throw "Missing Codex CLI" }
+          & $cli --version
+          & $test --protocol $cli
+          if ($LASTEXITCODE) { throw "Stdio" }
+          & $cli plugin marketplace add $catalog
+          if ($LASTEXITCODE) { throw 'Catalog registration' }
+          & $cli plugin add relay@relay-local
+          if ($LASTEXITCODE) { throw 'Add plugin' }
+          & $cli plugin list | Select-String -Pattern 'relay'
+          & $cli plugin remove relay@relay-local
+          if ($LASTEXITCODE) { throw 'Remove plugin' }
+          & $cli plugin marketplace remove relay-local
+          if ($LASTEXITCODE) { throw 'Remove catalog' }
+          Write-Output "PASS: Codex CLI plugin registration, install and uninstall"
