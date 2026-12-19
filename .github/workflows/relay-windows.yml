@@ -66,8 +66,6 @@ jobs:
           $cli = (Get-ChildItem -Path node_modules -Filter codex.exe -Recurse | Where-Object { $_.FullName -match 'x86_64-pc-windows' } | Select-Object -First 1).FullName
           if (-not $cli) { throw "Missing Codex CLI" }
           & $cli --version
-          & $test --protocol $cli
-          if ($LASTEXITCODE) { throw "Stdio" }
           & $cli plugin marketplace add $catalog
           if ($LASTEXITCODE) { throw 'Catalog registration' }
           & $cli plugin add relay@relay-local
@@ -78,3 +76,5 @@ jobs:
           & $cli plugin marketplace remove relay-local
           if ($LASTEXITCODE) { throw 'Remove catalog' }
           Write-Output "PASS: Codex CLI plugin registration, install and uninstall"
+          & $test --protocol $cli
+          if ($LASTEXITCODE) { throw "Stdio" }

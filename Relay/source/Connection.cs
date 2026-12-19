@@ -64,7 +64,7 @@ internal class Wire {
     static string Accept(string key){using(var h=SHA1.Create())return Convert.ToBase64String(h.ComputeHash(Encoding.ASCII.GetBytes(key+"258EAFA5-E914-47DA-95CA-C5AB0DC85B11")));}
     internal Wire(Process p,bool shared){
         ws=shared;input=p.StandardOutput.BaseStream;output=p.StandardInput.BaseStream;
-        if(!ws){reader=new StreamReader(input,Encoding.UTF8);return;}
+        if(!ws){reader=new StreamReader(input,Encoding.UTF8);output.WriteByte(10);output.Flush();return;}
         string key=Convert.ToBase64String(Guid.NewGuid().ToByteArray());
         byte[] bytes=Encoding.ASCII.GetBytes("GET / HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: "+key+"\r\nSec-WebSocket-Version: 13\r\n\r\n");
         output.Write(bytes,0,bytes.Length);output.Flush();
@@ -135,10 +135,13 @@ internal class Rpc:IService {
         var rpc=new Rpc();rpc.Shared=shared;
         try{
             rpc.child=Host.Start(exe,shared?"app-server proxy":"app-server --stdio");
+            #if TEST
+            rpc.child.ErrorDataReceived+=(s,e)=>{if(e.Data!=null)Console.Error.WriteLine("CLI log: "+e.Data.Substring(0,Math.Min(240,e.Data.Length)));};
+#endif
             rpc.child.BeginErrorReadLine();
             var t=Task.Run(()=>new Wire(rpc.child,shared));if(!t.Wait(3500))throw new TimeoutException();rpc.wire=t.Result;
             new Thread(rpc.Pump){IsBackground=true,Name="Relay read loop"}.Start();
-            rpc.Call("initialize",new{clientInfo=new{name="relay_windows",title="Relay",version="2.0.0"},capabilities=new{experimentalApi=true,requestAttestation=false}},12000);
+            rpc.Call("initialize",new{clientInfo=new{name="relay_windows",title="Relay",version="2.0.0"},capabilities=new{experimentalApi=true,requestAttestation=false}},40000);
             rpc.wire.Send(new{method="initialized"});
             return rpc;
         }catch{rpc.Dispose();throw;}
@@ -146,7 +149,11 @@ internal class Rpc:IService {
     void Pump(){
         try{
             while(!dead){
-                Map m=J.Read(wire.Next());
+                string text=wire.Next();
+#if TEST
+                Console.WriteLine("RPC: "+text.Substring(0,Math.Min(110,text.Length)));
+#endif
+                Map m=J.Read(text);
                 if(m.S("method")==""){
                     lock(waits){TaskCompletionSource<Map> reply;if(waits.TryGetValue(m.N("id",-1),out reply))reply.TrySetResult(m);}
                 }else{

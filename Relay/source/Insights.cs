@@ -40,7 +40,7 @@ internal sealed class Counts {
 }
 internal sealed class TurnLoad {
     internal long Time;
-    internal int Steps,Repeats,Failures,Chars,Calls;
+    internal int Steps,Repeats,Failures,Chars,Calls,Searches,ReReads;
     internal Counts Count;
     internal string Label="",Finger="";
 }
@@ -70,6 +70,14 @@ internal sealed class Finding {
             Heading="Repeated tool work";Severity=3;
             Explanation="One request had "+loop.Steps+" tool calls, including "+loop.Repeats+" exact repeats. "+loop.Failures+" commands failed. Check whether the retries were necessary.";
             Prompt="If the same step fails twice, diagnose the cause before retrying. Reuse successful results and run the relevant checks after the fix.";
+        }else if(Turns.Any(x=>x.ReReads>=2)){
+            Heading="Repeated file reads";Severity=2;
+            Explanation="One request repeated the same file-reading operation at least twice. A fresh read after an edit can still be necessary.";
+            Prompt="Keep the useful findings from each file. Reopen only the changed sections or lines needed for verification.";
+        }else if(Turns.Any(x=>x.Searches>=8)){
+            Heading="Many searches";Severity=1;
+            Explanation="One request included "+Turns.Max(x=>x.Searches)+" search calls. Extensive research can be appropriate. Check whether the question needs this much breadth.";
+            Prompt="Start with the two most relevant primary sources and expand only when claims are disputed or evidence is missing.";
         }else if(repeated!=null&&repeated.Count()>=3){
             Heading="Repeated instructions";Severity=2;
             Explanation="The same substantial request appeared "+repeated.Count()+" times. State what should change in the next pass.";
@@ -126,7 +134,7 @@ internal sealed class Finding {
             if(line.Length<10)continue;
             if(line.Length>400000){Partial=true;continue;}
             if(!(line.Contains("\"event_msg\"")||line.Contains("\"response_item\"")))continue;
-            if(line.Contains("\"response_item\"")&&!line.Contains("\"function_call\"")&&!line.Contains("\"custom_tool_call\""))continue;
+            if(line.Contains("\"response_item\"")&&!line.Contains("\"function_call\"")&&!line.Contains("\"custom_tool_call\"")&&!line.Contains("\"web_search_call\""))continue;
             Map record;try{record=J.Read(line);}catch{Partial=true;continue;}
             Map p=record.M("payload");string kind=p.S("type");
             if(record.S("type")=="event_msg"){
@@ -155,10 +163,15 @@ internal sealed class Finding {
                     if(now!=null&&now.Count==null&&now.Calls==0&&now.Chars>0)total=null;
                     now=null;
                 }
-            }else if(record.S("type")=="response_item"&&now!=null&&(kind=="function_call"||kind=="custom_tool_call")){
+            }else if(record.S("type")=="response_item"&&now!=null&&(kind=="function_call"||kind=="custom_tool_call"||kind=="web_search_call")){
                 now.Steps++;
                 string args=p.S("arguments")+p.S("input");
-                if(args.Length>0&&!calls.Add(J.Hash(p.S("name")+"\n"+args)))now.Repeats++;
+                string name=p.S("name").ToLowerInvariant();
+                if(kind=="web_search_call"||name.Contains("web_search")||name.Contains("web_run"))now.Searches++;
+                if(args.Length>0&&!calls.Add(J.Hash(name+"\n"+args))){
+                    now.Repeats++;
+                    if(name.Contains("read_file")||name.Contains("fetch_file")||Regex.IsMatch(args,@"(?i)\b(Get-Content|cat|head|tail)\s"))now.ReReads++;
+                }
             }
         }
     }

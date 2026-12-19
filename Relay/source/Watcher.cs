@@ -32,7 +32,7 @@ internal class Ticket {
 }
 internal class Watcher {
     internal readonly Planner Plan;
-    internal Watcher(Planner plan=null){Plan=plan??new Planner();}
+    internal Watcher(Planner plan=null){Plan=plan??new Planner();Approvals=Plan.Away;}
     readonly Dictionary<string,long> pulse=new Dictionary<string,long>();
     readonly Dictionary<string,string> priorStatus=new Dictionary<string,string>();
     readonly HashSet<string> sentActive=new HashSet<string>();
@@ -135,14 +135,14 @@ internal class Watcher {
         if(now>=refreshed)Usage();
         var model=new View{Online=true,Shared=rpc.Shared,Mode=rpc.Shared?"Shared session":"Local session",Usage=usage,Checked=now};
         var list=List(null);
-        foreach(string id in tickets.Keys.Except(list.Keys).ToList()){
+        foreach(string id in tickets.Keys.Concat(sentActive).Except(list.Keys).ToList()){
             Map old;var exact=List(id);
-            if(exact.TryGetValue(id,out old))list[id]=old;else{tickets.Remove(id);Note("Removed a chat that is no longer available.");}
+            if(exact.TryGetValue(id,out old))list[id]=old;else{tickets.Remove(id);sentActive.Remove(id);Note("Removed a chat that is no longer available.");}
         }
         var active=new HashSet<string>();int needs=0;
         model.Account=user;
         bool busy=list.Values.Any(x=>x.M("status").S("type")=="active");
-        bool occupied=busy||tickets.Values.Any(x=>x.Sent!=null)||sentActive.Any(x=>!list.ContainsKey(x));
+        bool occupied=busy||tickets.Values.Any(x=>x.Sent!=null)||sentActive.Count>0;
         foreach(Map t in list.Values.OrderByDescending(x=>Plan.Rank(x.S("id")))){
             if(Stopping||Pause)break;
             string id=t.S("id"),name=Title(t);
@@ -197,6 +197,7 @@ internal class Watcher {
                         tickets.Remove(id);ticket=null;
                     }else{
                         model.Rows.Add(new Row{Id=id,Name=name,Detail=now>ticket.SentAt+90?"Not confirmed. Check the chat queue.":ticket.Sent});
+                        if(now>ticket.SentAt+90&&!info.Needs){needs++;info.Needs=true;info.Status="Delivery unconfirmed. Check chat.";}
                         if(now>ticket.SentAt+600){tickets.Remove(id);Plan.Record(id,"Unconfirmed delivery. Check queue before continuing.");}
                         continue;
                     }
@@ -241,6 +242,7 @@ internal class Watcher {
                     row.Detail=Dispatch(ticket);
                     if(ticket.Sent!=null){row.Action="";occupied=true;}
                 }
+                if(row.Detail.StartsWith("Check the connection")||row.Detail.StartsWith("Retry limit")||row.Detail.StartsWith("Open this task")||row.Detail.Contains("Check ChatGPT")){needs++;info.Needs=true;}
                 info.Status=row.Detail;model.Rows.Add(row);
             }catch(RpcError){if(ticket!=null)model.Rows.Add(new Row{Id=id,Name=name,Detail="Waiting for the latest task status"});}
         }
@@ -346,7 +348,7 @@ internal class Watcher {
         }else f=Failure(current,Last(t.Id));
         if(f.S("id")!=t.Turn || (!t.Connection&&!Rule.Limit(f)) || Pause || Stopping || !Commands.IsEmpty ||
            find()!=exe || (rpc.Shared&&current.M("status").S("type")=="notLoaded") || !Rule.Ready(J.Now,t.Due,t.Since,usage))return "Rechecking conversation";
-        if(Plan.Block(t.Id,usage)!=""||log.Loop(t.Id))return "Automatic actions on hold";
+        if(Plan.Block(t.Id,usage)!=""||log.Loop(t.Id)||log.Limited(t.Id))return "Automatic actions on hold";
         if(!log.Reserve(t.Id,t.Turn,false))return "Already handled or cannot save retry record";
         t.SentAt=J.Now;t.Sent="Delivery uncertain. Check ChatGPT.";
         if(!Pause && !Stopping && Commands.IsEmpty&&Plan.Block(t.Id,usage)==""&&(!t.Connection||Plan.Network))t.Sent=queue(exe,t.Id);
@@ -370,6 +372,7 @@ internal class Watcher {
             string kind=Rule.CheckRequest(req,id,last.S("id"),idle());
             if(kind==null){Note("Left an unverified request for you.");continue;}
             if(Identity(rpc.Call("account/read",new{refreshToken=false}))!=user)throw new IOException();
+            if(Plan.Reserve>0&&(usage==null||J.Now-usage.ReadAt>20))Usage();
             if(!Pause&&!Stopping&&Approvals&&idle()>=120&&Plan.Block(id,usage)==""&&rpc.Accept(req)){accepted.Enqueue(J.Now);Plan.Record(id,"Read-only approval · "+kind);Note("Approved once while away · "+kind);}
         }
     }

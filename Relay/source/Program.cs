@@ -47,7 +47,7 @@ internal sealed class Panel {
     }
     void Sync(View v){
         tick++;
-        if(tick%6==1){
+        if(tick%5==1){
             if(Desktop.Dark(watch.Plan.Theme)!=dark)Theme();
             if(watch.Plan.Dock||autoShow)target=Desktop.Target();
         }
@@ -125,7 +125,8 @@ internal sealed class Panel {
             try{Clipboard.SetText(T("Hint").Text);B("Copy").Content="Copied";}
             catch{B("Copy").Content="Clipboard busy. Try again";}
         };
-        Get<CheckBox>("Away").Click+=(s,e)=>{watch.Approvals=Get<CheckBox>("Away").IsChecked==true;watch.Kick();};
+        Get<CheckBox>("Away").IsChecked=watch.Approvals;
+        Get<CheckBox>("Away").Click+=(s,e)=>{watch.Approvals=Get<CheckBox>("Away").IsChecked==true;watch.Plan.Away=watch.Approvals;watch.Kick();};
         w.KeyDown+=(s,e)=>{if(e.Key==Key.Escape){if(help||insights)Navigate(false,false);else w.Hide();}};
         w.Closed+=(s,e)=>{timer.Stop();watch.Stop();if(share.On)share.Clear();if(desk!=null)desk.W.Close();tray.Visible=false;tray.Dispose();};
         w.SizeChanged+=(s,e)=>{if(w.IsVisible)Fit();};
