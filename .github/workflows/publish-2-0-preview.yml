@@ -1,0 +1,54 @@
+name: Verify and copy Relay 2.0 download
+on:
+  push:
+    branches: [relay-windows]
+    paths: ['.github/workflows/publish-2-0-preview.yml']
+permissions: {}
+jobs:
+  download:
+    if: github.repository == 'antonbwxp-blip/Relay' && github.ref == 'refs/heads/relay-windows'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Verify the original Windows build and store a public copy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          name=Relay-2.0-Windows-x64-Preview.zip
+          expected=11cf693b1c022e91e72b30dd2accf3ca049cf78125256be91377d8039eaee18b
+          exe_sha=2819e987038b324bfb7b205af244b1f7d75cf8066f5f24744b74681cbc52321f
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17297510429/zip" > "$name"
+          echo "$expected  $name" | sha256sum --check -
+          unzip -tq "$name"
+          unzip -p "$name" Relay.exe > verified.exe
+          echo "$exe_sha  verified.exe" | sha256sum --check -
+          unzip -Z1 "$name"
+          unzip -p "$name" RelayBridge.exe > bridge.exe
+          test -s bridge.exe
+          sha256sum bridge.exe
+          unzip -p "$name" README.md | grep -F "Relay 2.0 for Windows"
+          python3 - <<'PY' > request.json
+          import json,base64
+          with open("Relay-2.0-Windows-x64-Preview.zip","rb") as fp:
+              payload=base64.b64encode(fp.read()).decode("ascii")
+          print(json.dumps({"message":"Provide a direct download for the verified Relay 2.0 Windows build","branch":"relay-windows","content":payload}))
+          PY
+          gh api --method PUT "repos/$GITHUB_REPOSITORY/contents/downloads/$name" --input request.json --jq '.commit.sha' > published-sha
+          cat published-sha
+      - name: Test unauthenticated downloads byte for byte
+        shell: bash
+        run: |
+          set -euo pipefail
+          name=Relay-2.0-Windows-x64-Preview.zip
+          url="https://raw.githubusercontent.com/antonbwxp-blip/Relay/$(cat published-sha)/downloads/$name"
+          echo "$url"
+          curl -q --fail --location --silent --show-error --retry 5 --retry-all-errors --retry-delay 4 "$url" --output downloaded.zip
+          cmp "$name" downloaded.zip
+          sha256sum downloaded.zip
+          echo "11cf693b1c022e91e72b30dd2accf3ca049cf78125256be91377d8039eaee18b  downloaded.zip" | sha256sum --check -
+          echo "Public download verified without sign-in."
