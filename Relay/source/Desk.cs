@@ -72,9 +72,15 @@ internal class Desk {
         Combo("Theme").SelectionChanged+=(s,e)=>{if(loaded){plan.Theme=Combo("Theme").SelectedIndex;theme();}};
         Check("Dock").IsChecked=plan.Dock;Check("Dock").Click+=(s,e)=>plan.Dock=Check("Dock").IsChecked==true;
         Check("Auto").IsChecked=Desktop.Auto;Check("Auto").Click+=(s,e)=>{
-            try{Desktop.Auto=Check("Auto").IsChecked==true;Tell("Startup setting updated.");}
+            try{Desktop.Auto=Check("Auto").IsChecked==true;plan.StartupSet=true;Tell("Startup setting updated.");}
             catch{Check("Auto").IsChecked=Desktop.Auto;Tell("Windows could not save startup settings.");}
         };
+        foreach(string n in new[]{"Feedback","Finished"}){
+            bool ask=n=="Feedback";
+            var slider=C<Slider>(n+"Volume");slider.Value=plan.Volume(ask);
+            slider.ValueChanged+=(s,e)=>plan.Volume(ask,(int)slider.Value);
+            B(n+"Play").Click+=(s,e)=>Chime.Play(ask,plan.Volume(ask));
+        }
         int[] delays={30,60,120,300};Combo("Delay").ItemsSource=new[]{"30 seconds","1 minute","2 minutes","5 minutes"};
         Combo("Delay").SelectedIndex=Array.IndexOf(delays,plan.Delay);
         Combo("Delay").SelectionChanged+=(s,e)=>{int index=Combo("Delay").SelectedIndex;if(loaded&&index>=0){plan.Delay=delays[index];watch.Kick();}};

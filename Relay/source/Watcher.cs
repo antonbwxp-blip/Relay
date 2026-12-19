@@ -75,6 +75,11 @@ internal class Watcher {
     }
 #endif
     Quota usage;
+    readonly Chime sound=new Chime();
+    internal int Finished;
+    void Complete(string id,Map last){
+        if(last.S("status")=="completed"&&last.V("error")==null&&sound.Done(id,last.S("id"),last.N("completedAt"),started,J.Now))Interlocked.Exchange(ref Finished,1);
+    }
     long started=J.Now,refreshed,loginAt,reconnectAt;
     string exe,user,previous;
     bool switched;
@@ -167,7 +172,7 @@ internal class Watcher {
                 try{
                     var final=Last(id);
                     string outcome=final.S("status");
-                    if(outcome=="completed"&&Failure(t,final)==null)Plan.Record(id,"Turn completed.");
+                    if(outcome=="completed"&&Failure(t,final)==null){Plan.Record(id,"Turn completed.");Complete(id,final);}
                     else if(outcome=="failed"||outcome=="interrupted")Plan.Record(id,outcome=="failed"?"Turn failed. Check chat.":"Turn interrupted.");
                     else Plan.Record(id,"Activity stopped. Check the chat.");
                     sentActive.Remove(id);
@@ -241,6 +246,7 @@ internal class Watcher {
                 if(connection)failure=last;
                 if(failure==null || !Rule.Quiet(t)){
                     if(ticket!=null){tickets.Remove(id);Note("Task changed. Canceled its retry.");}
+                    if(failure==null&&Rule.Quiet(t))Complete(id,last);
                     if(last.S("status")=="completed"){checkedClean[id]=t.N("updatedAt");checkedAtTime[id]=now;}
                     continue;
                 }

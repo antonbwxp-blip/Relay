@@ -16,15 +16,16 @@ using Drawing=System.Drawing;
 
 [assembly:AssemblyTitle("Relay for ChatGPT")]
 [assembly:AssemblyDescription("Local task and usage monitor for Windows")]
-[assembly:AssemblyVersion("2.1.0.0")]
-[assembly:AssemblyFileVersion("2.1.0.0")]
+[assembly:AssemblyVersion("2.2.0.0")]
+[assembly:AssemblyFileVersion("2.2.0.0")]
 
 namespace Relay {
 internal sealed class Panel {
     readonly Watcher watch;
     Desk desk;
     readonly Sharing share=new Sharing();
-    bool dark,autoShow,seenTarget;
+    bool dark;
+    readonly Chime chime=new Chime();
     IntPtr target;
     long tick,lastPush;
     string alert="",lastSent="";
@@ -49,11 +50,11 @@ internal sealed class Panel {
         tick++;
         if(tick%5==1){
             if(Desktop.Dark(watch.Plan.Theme)!=dark)Theme();
-            if(watch.Plan.Dock||autoShow)target=Desktop.Target();
+            if(watch.Plan.Dock&&w.IsVisible)target=Desktop.Target();
         }
-        if(autoShow){
-            if(target!=IntPtr.Zero&&!seenTarget&&!w.IsVisible){w.ShowActivated=false;w.Show();}
-            seenTarget=target!=IntPtr.Zero;
+        if(!watch.Pause&&v.Online){
+            if(chime.Feedback(v))Chime.Play(true,watch.Plan.Volume(true));
+            if(Interlocked.Exchange(ref watch.Finished,0)>0)Chime.Play(false,watch.Plan.Volume(false));
         }
         if(watch.Plan.Dock&&w.IsVisible)Desktop.Dock(w,target);
         bool proposal=share.Draft!=null;
@@ -114,7 +115,7 @@ internal sealed class Panel {
         B("Pin").Click+=(s,e)=>{w.Topmost=!w.Topmost;if(w.Topmost)B("Pin").SetResourceReference(Button.BackgroundProperty,"ink5");else B("Pin").Background=Brushes.Transparent;B("Pin").ToolTip=w.Topmost?"Unpin":"Keep on top";};
         B("Fold").Click+=(s,e)=>Fold();
         B("HideBtn").Click+=(s,e)=>w.Hide();
-        B("Quit").Click+=(s,e)=>w.Close();
+        B("Quit").Click+=(s,e)=>w.Hide();B("Quit").ToolTip="Keep running in tray";
         B("Pause").Click+=(s,e)=>Pause();
         B("Refresh").Click+=(s,e)=>{watch.Retry=true;watch.Kick();T("CheckedAt").Text="Checking...";};
         B("Reconnect").Click+=(s,e)=>{if(watch.Pause){T("Debug").Text="Resume monitoring first.";return;}watch.Reconnect=true;watch.Retry=true;watch.Kick();T("Debug").Text="Reconnecting...";};
@@ -225,7 +226,10 @@ internal sealed class Panel {
     }
 #endif
     internal void Run(Application app,bool trayOnly){
-        autoShow=trayOnly;
+        if(!watch.Plan.StartupSet&&!watch.Plan.SaveError){
+            try{Desktop.Auto=true;watch.Plan.StartupSet=true;}
+            catch{Log("Startup unavailable. See Connect.");}
+        }
         tray.Icon=Drawing.Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location);
         tray.Text="Relay for ChatGPT";
         var menu=new Forms.ContextMenuStrip();
@@ -270,7 +274,7 @@ internal sealed class Panel {
         }
     }
     internal string Diagnostic(View v){
-        return "Relay 2.1   /   "+v.Mode+"   /   "+v.State+"\n"+
+        return "Relay 2.2   /   "+v.Mode+"   /   "+v.State+"\n"+
             "Desktop chats "+v.Chats.Count+"   •   filtered "+v.Excluded+"   •   active "+v.Active+"\n"+
             "Live subscriptions "+v.Subscriptions+"   •   requests "+v.Feed+"\n"+
             "Away approvals "+(watch.Approvals?"on":"off")+"   •   delay "+watch.Plan.Delay+"s\n"+

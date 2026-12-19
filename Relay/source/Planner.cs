@@ -25,7 +25,8 @@ internal class Profile {
     public Dictionary<string,int> Priority=new Dictionary<string,int>();
     public List<Pace> Samples=new List<Pace>();
     public List<Entry> Journal=new List<Entry>();
-    public int Reserve,Theme,Delay=120;
+    public int Reserve,Theme,Delay=120,Finish=65,Feedback=72;
+    public bool StartupSet;
     public bool Follow=true,RetryConnection,Locked,Away=true;
     public long Begin,End;
     public string Topic="";
@@ -67,6 +68,9 @@ internal class Planner {
     internal int Theme{get{lock(gate)return p.Theme;}set{lock(gate){p.Theme=value;Save();}}}
     internal int Reserve{get{lock(gate)return p.Reserve;}set{lock(gate){p.Reserve=Math.Max(0,Math.Min(95,value));Save();}}}
     internal string Topic{get{lock(gate)return p.Topic??"";}set{lock(gate){p.Topic=value;Save();}}}
+    internal bool StartupSet{get{lock(gate)return p.StartupSet;}set{lock(gate){p.StartupSet=value;Save();}}}
+    internal int Volume(bool ask){lock(gate)return ask?p.Feedback:p.Finish;}
+    internal void Volume(bool ask,int level){lock(gate){if(ask)p.Feedback=level;else p.Finish=level;Save();}}
     internal int Delay{get{lock(gate)return new[]{30,60,120,300}.Contains(p.Delay)?p.Delay:120;}set{lock(gate){p.Delay=value;Save();}}}
     internal bool Away{get{lock(gate)return p.Away;}set{lock(gate){p.Away=value;Save();}}}
     internal bool Network{get{lock(gate)return p.RetryConnection;}set{lock(gate){p.RetryConnection=value;Save();}}}

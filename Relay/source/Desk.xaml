@@ -65,12 +65,16 @@
      <TextBlock Text="Desktop" Style="{StaticResource Heading}"/>
      <CheckBox x:Name="Dock" Content="Follow the ChatGPT window"/>
      <CheckBox x:Name="Auto" Content="Start in the tray at Windows sign-in"/>
-     <TextBlock Style="{StaticResource Note}" Text="In tray mode Relay appears when ChatGPT opens. Moving or renaming Relay.exe requires enabling startup again."/>
+     <TextBlock Style="{StaticResource Note}" Text="Relay waits quietly for ChatGPT. Right-click its tray icon to exit. Re-enable startup after moving the folder."/>
      <StackPanel Orientation="Horizontal"><TextBlock Text="Appearance" VerticalAlignment="Center" Margin="0,0,10,0"/><ComboBox x:Name="Theme" Width="150" Height="30" VerticalContentAlignment="Center"/></StackPanel>
      <StackPanel Orientation="Horizontal" Margin="0,13,0,0"><TextBlock Text="Away approval delay" VerticalAlignment="Center" Margin="0,0,10,0"/><ComboBox x:Name="Delay" Width="136" Height="30" VerticalContentAlignment="Center"/></StackPanel>
      <TextBlock Style="{StaticResource Note}" Text="Applies only to verified one-time checks on a shared connection. File edits, access grants and questions always wait for you."/>
      <CheckBox x:Name="Transient" Content="Retry eligible connection failures once" Margin="0,15,0,3"/>
      <TextBlock Style="{StaticResource Note}" Text="After 90 seconds, only for a new, failed text request with no recorded output or actions. A quiet task gets a warning after 15 minutes. Relay never restarts a running task."/>
+     <TextBlock Text="Notification sounds" Style="{StaticResource Heading}"/>
+     <TextBlock Style="{StaticResource Note}" Text="Set either volume to zero to mute it."/>
+     <WrapPanel><TextBlock Width="138" VerticalAlignment="Center" Text="Needs your input"/><Slider x:Name="FeedbackVolume" Width="165" Minimum="0" Maximum="100" TickFrequency="5" IsSnapToTickEnabled="True" VerticalAlignment="Center"/><Button x:Name="FeedbackPlay" Content="Preview" Margin="12,4,0,4"/></WrapPanel>
+     <WrapPanel><TextBlock Width="138" VerticalAlignment="Center" Text="Work finished"/><Slider x:Name="FinishedVolume" Width="165" Minimum="0" Maximum="100" TickFrequency="5" IsSnapToTickEnabled="True" VerticalAlignment="Center"/><Button x:Name="FinishedPlay" Content="Preview" Margin="12,4,0,4"/></WrapPanel>
      <TextBlock Text="Phone alerts" Style="{StaticResource Heading}"/>
      <TextBlock Style="{StaticResource Note}" Text="Optional. ntfy.sh receives a generic alert and your IP. Anyone with the topic can read or send alerts. Keep it private. Review the actual task in ChatGPT Mobile’s Remote tab if available."/>
      <WrapPanel><Button x:Name="EnablePhone" Content="Enable alerts"/><Button x:Name="CopyTopic" Content="Copy topic"/><Button x:Name="TestPhone" Content="Test"/></WrapPanel>
@@ -85,6 +89,6 @@
     </StackPanel></ScrollViewer>
    </TabItem>
   </TabControl>
-  <TextBlock x:Name="Status" Grid.Row="2" Margin="0,8,0,0" Foreground="#006B5A" FontWeight="SemiBold" FontSize="13" Text="Relay 2.1   /   Windows preview"/>
+  <TextBlock x:Name="Status" Grid.Row="2" Margin="0,8,0,0" Foreground="#006B5A" FontWeight="SemiBold" FontSize="13" Text="Relay 2.2   /   Windows preview"/>
  </Grid>
 </Window>

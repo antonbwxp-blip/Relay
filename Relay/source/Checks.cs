@@ -165,6 +165,14 @@ internal static class Checks {
     internal static int Run(){
         try{
             TestInsights();TestPlanner();
+            var chime=new Chime();var screen=new View{Online=true};var item=new TaskInfo{Id=Id,Needs=true};screen.Chats.Add(item);
+            Check(chime.Feedback(screen)&&!chime.Feedback(screen),"one alert per wait");
+            item.Needs=false;chime.Feedback(screen);item.Needs=true;Check(chime.Feedback(screen),"alert again after progress");
+            Check(!chime.Done(Id,Turn,50,100,120)&&chime.Done(Id,Turn,110,100,120)&&!chime.Done(Id,Turn,110,100,120),"fresh completion once");
+            foreach(bool ask in new[]{true,false}){
+                byte[] wav=Chime.Wave(ask,100);Check(BitConverter.ToInt32(wav,40)==wav.Length-44&&wav.Skip(44).Any(x=>x!=0),"valid audio");
+                Check(Chime.Wave(ask,0).Skip(44).All(x=>x==0),"mute");
+            }
             string msg="You've hit your usage limit. Try again at 9:45 PM.";
             long now=(long)(new DateTime(2026,12,17,11,30,0,DateTimeKind.Local).ToUniversalTime()-J.Epoch).TotalSeconds;
             Check(Rule.Reset(msg,now)==now+36900,"time today");

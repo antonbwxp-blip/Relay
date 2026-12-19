@@ -1,6 +1,8 @@
-# Relay 2.1 for Windows | Testing edition
+# Relay 2.2 for Windows | Testing edition
 
 Relay is an independent companion for supported local ChatGPT Work and Codex conversations on Windows x64. The ZIP contains an unsigned portable desktop app, an optional local plugin executable and the buildable source. No administrator access is required by Relay.
+
+On first run Relay registers for Windows sign-in and waits quietly in the tray. Planner > Connect lets you turn startup off and preview, adjust or mute the descending attention sound and rising completion chime.
 
 ## First five minutes
 
@@ -21,7 +23,7 @@ A permission request pauses an existing turn. Sending a new message cannot answe
 
 ## Before leaving your desk
 
-New eligible usage interruptions can resume automatically in Day mode. For testing with observation only, set a chat to Hold or pause Relay globally. Turn off Away approvals on the main panel if you want to review every request yourself. Closing the window exits Relay. Minimize hides it in the notification area.
+New eligible usage interruptions can resume automatically in Day mode. For testing with observation only, set a chat to Hold or pause Relay globally. Turn off Away approvals on the main panel if you want to review every request yourself. The X button hides Relay. Use Exit Relay in the tray menu to quit. Minimize hides it in the notification area.
 
 In Planner, choose a priority for each conversation. Hold prevents both retries and approvals. Check the chats for tonight, set a reserve and local stop time, then click Start overnight. The checkboxes alone do not activate the schedule. If you change the selection during the night, restart the plan to apply it. A plan only continues interrupted work. It cannot begin an arbitrary idle conversation. For an older pause, use Watch on the monitor.
 
