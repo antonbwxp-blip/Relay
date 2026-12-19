@@ -77,8 +77,14 @@ internal class Watcher {
     Quota usage;
     readonly Chime sound=new Chime();
     internal int Finished;
-    void Complete(string id,Map last){
-        if(last.S("status")=="completed"&&last.V("error")==null&&sound.Done(id,last.S("id"),last.N("completedAt"),started,J.Now))Interlocked.Exchange(ref Finished,1);
+    internal volatile string LastFinish="None since launch";
+    void Complete(string id,Map last,bool active=false,bool live=false){
+        if(last.S("status")!="completed"||last.V("error")!=null)return;
+        if(!sound.Detect(id,last.S("id"),last.N("completedAt"),started,J.Now,active,live))return;
+        LastFinish=DateTime.Now.ToString("HH:mm:ss")+(live?" · live event":" · task history");
+        Interlocked.Exchange(ref Finished,1);
+        Plan.Record(id,"Turn completed.");
+        Events.Enqueue("Turn completed. "+(Plan.Volume(false)==0?"Sound muted.":""));
     }
     long started=J.Now,refreshed,loginAt,reconnectAt;
     string exe,user,previous;
@@ -168,11 +174,14 @@ internal class Watcher {
             model.Chats.Add(info);
             string was;priorStatus.TryGetValue(id,out was);
             priorStatus[id]=state;
+            var liveService=rpc as Rpc;
+            var finish=liveService==null?null:liveService.TakeFinish(id);
+            if(finish!=null&&finish.N("received")>=started&&Failure(t,finish)==null)Complete(id,finish,false,true);
             if(state!="active"&&(was=="active"||sentActive.Contains(id))){
                 try{
                     var final=Last(id);
                     string outcome=final.S("status");
-                    if(outcome=="completed"&&Failure(t,final)==null){Plan.Record(id,"Turn completed.");Complete(id,final);}
+                    if(outcome=="completed"&&Failure(t,final)==null){Complete(id,final,true);}
                     else if(outcome=="failed"||outcome=="interrupted")Plan.Record(id,outcome=="failed"?"Turn failed. Check chat.":"Turn interrupted.");
                     else Plan.Record(id,"Activity stopped. Check the chat.");
                     sentActive.Remove(id);
@@ -224,7 +233,7 @@ internal class Watcher {
             }
             if(!Rule.Quiet(t)&&ticket==null)continue;
             long checkedAt,cleanAt;
-            if(ticket==null && (t.N("updatedAt")<now-8*86400 || (checkedClean.TryGetValue(id,out checkedAt)&&checkedAt==t.N("updatedAt")&&t.N("updatedAt")<now-60&&checkedAtTime.TryGetValue(id,out cleanAt)&&now-cleanAt<90&&rpc.Stopped(id,null)==null)))continue;
+            if(ticket==null && (t.N("updatedAt")<now-8*86400 || (checkedClean.TryGetValue(id,out checkedAt)&&checkedAt==t.N("updatedAt")&&t.N("updatedAt")<now-60&&checkedAtTime.TryGetValue(id,out cleanAt)&&now-cleanAt<30&&rpc.Stopped(id,null)==null)))continue;
             try{
                 Map last=Last(id);
                 if(ticket!=null&&ticket.Sent!=null){

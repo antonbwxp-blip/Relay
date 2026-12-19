@@ -89,6 +89,6 @@
     </StackPanel></ScrollViewer>
    </TabItem>
   </TabControl>
-  <TextBlock x:Name="Status" Grid.Row="2" Margin="0,8,0,0" Foreground="#006B5A" FontWeight="SemiBold" FontSize="13" Text="Relay 2.2   /   Windows preview"/>
+  <TextBlock x:Name="Status" Grid.Row="2" Margin="0,8,0,0" Foreground="#006B5A" FontWeight="SemiBold" FontSize="13" Text="Relay 2.3   /   Windows preview"/>
  </Grid>
 </Window>

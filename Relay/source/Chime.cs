@@ -14,7 +14,17 @@ internal sealed class Chime {
         bool notify=next.Except(attention).Any();attention=next;return notify;
     }
     internal bool Done(string id,string turn,long at,long start,long now){
-        return J.Id(turn)&&at>start&&at>=now-90&&at<=now+5&&played.Add(id+"/"+turn);
+        return Detect(id,turn,at,start,now,false,false);
+    }
+    readonly Dictionary<string,string> baseline=new Dictionary<string,string>();
+    internal bool Detect(string id,string turn,long at,long start,long now,bool active,bool live){
+        if(String.IsNullOrWhiteSpace(turn)||turn.Length>256)return false;
+        string old;bool changed=baseline.TryGetValue(id,out old)&&old!=turn;
+        baseline[id]=turn;
+        if(at>1000000000000L)at/=1000;
+        if(at>0&&at<start)return false;
+        if(!live&&!active&&!changed&&(at<=start||at>now+5))return false;
+        return played.Add(id+"/"+turn);
     }
     internal static byte[] Wave(bool ask,int volume){
         const int rate=44100;

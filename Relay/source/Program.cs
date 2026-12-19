@@ -16,8 +16,8 @@ using Drawing=System.Drawing;
 
 [assembly:AssemblyTitle("Relay for ChatGPT")]
 [assembly:AssemblyDescription("Local task and usage monitor for Windows")]
-[assembly:AssemblyVersion("2.2.0.0")]
-[assembly:AssemblyFileVersion("2.2.0.0")]
+[assembly:AssemblyVersion("2.3.0.0")]
+[assembly:AssemblyFileVersion("2.3.0.0")]
 
 namespace Relay {
 internal sealed class Panel {
@@ -54,7 +54,10 @@ internal sealed class Panel {
         }
         if(!watch.Pause&&v.Online){
             if(chime.Feedback(v))Chime.Play(true,watch.Plan.Volume(true));
-            if(Interlocked.Exchange(ref watch.Finished,0)>0)Chime.Play(false,watch.Plan.Volume(false));
+            if(Interlocked.Exchange(ref watch.Finished,0)>0){
+                Chime.Play(false,watch.Plan.Volume(false));
+                tray.ShowBalloonTip(3500,"Relay","Task finished",Forms.ToolTipIcon.None);
+            }
         }
         if(watch.Plan.Dock&&w.IsVisible)Desktop.Dock(w,target);
         bool proposal=share.Draft!=null;
@@ -274,11 +277,12 @@ internal sealed class Panel {
         }
     }
     internal string Diagnostic(View v){
-        return "Relay 2.2   /   "+v.Mode+"   /   "+v.State+"\n"+
+        return "Relay 2.3   /   "+v.Mode+"   /   "+v.State+"\n"+
             "Desktop chats "+v.Chats.Count+"   •   filtered "+v.Excluded+"   •   active "+v.Active+"\n"+
             "Live subscriptions "+v.Subscriptions+"   •   requests "+v.Feed+"\n"+
             "Away approvals "+(watch.Approvals?"on":"off")+"   •   delay "+watch.Plan.Delay+"s\n"+
             "Waiting for usage "+v.Waiting+"   •   review "+v.Needs+"\n"+
+            "Last finish   "+watch.LastFinish+"   /   Volume "+watch.Plan.Volume(false)+"%\n"+
             "Last review   "+(v.LastReview==""?"None this session":v.LastReview)+"\n"+
             (v.Online?(v.Shared?"Shared service connected.":"Local only. Live approvals unavailable."):v.Sub)+
             String.Concat(v.Rows.Where(r=>r.Action=="Open").Take(5).Select(r=>"\n• "+r.Detail));

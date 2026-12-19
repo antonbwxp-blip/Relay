@@ -175,14 +175,22 @@ internal class Rpc:IService {
             dead=true;lock(waits)foreach(var t in waits.Values)t.TrySetCanceled();
         }
     }
+    readonly Dictionary<string,Map> finished=new Dictionary<string,Map>();
+    internal Map TakeFinish(string id){
+        lock(prompts){Map turn;if(!finished.TryGetValue(id,out turn))return null;finished.Remove(id);return turn;}
+    }
     internal Action Changed;
     internal void Observe(Map m){
         lock(prompts){
             Map p=m.M("params");string id=p.S("threadId"),method=m.S("method");
             if(!J.Id(id))return;
             if(method=="turn/started"||method=="thread/closed")stops.Remove(id);
+            if(method=="turn/started"||method=="error")finished.Remove(id);
             if(method=="turn/completed"){
                 Map stopped=p.M("turn");
+                finished.Remove(id);
+                if(stopped.S("status")=="completed"&&stopped.V("error")==null&&stopped.S("id")!=""&&finished.Count<128&&!stops.ContainsKey(id))
+                    finished[id]=new Map{{"id",stopped.S("id")},{"status","completed"},{"completedAt",stopped.N("completedAt")},{"received",J.Now}};
                 if(Rule.Limit(stopped)&&stops.Count<128)
                     stops[id]=new Map{{"id",stopped.S("id")},{"status","failed"},{"error",stopped.M("error")},{"completedAt",stopped.N("completedAt",J.Now)}};
                 else if(stopped.S("status")!="failed"||stopped.M("error").S("codexErrorInfo")!="")stops.Remove(id);

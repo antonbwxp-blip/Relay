@@ -169,6 +169,18 @@ internal static class Checks {
             Check(chime.Feedback(screen)&&!chime.Feedback(screen),"one alert per wait");
             item.Needs=false;chime.Feedback(screen);item.Needs=true;Check(chime.Feedback(screen),"alert again after progress");
             Check(!chime.Done(Id,Turn,50,100,120)&&chime.Done(Id,Turn,110,100,120)&&!chime.Done(Id,Turn,110,100,120),"fresh completion once");
+            var detector=new Chime();
+            Check(!detector.Detect(Id,"old",0,100,120,false,false),"silent startup");
+            Check(detector.Detect(Id,"short",0,100,121,false,false),"between polls without time");
+            Check(!detector.Detect(Id,"short",121,100,123,true,true),"event polling dedup");
+            Check(detector.Detect(Id,"late",110,100,400,false,false),"slow refresh");
+            Check(detector.Detect(Id,"active",0,100,400,true,false),"active to idle without time");
+            Check(detector.Detect(Id,"ms",1800000000000L,1799999990,1800000002,false,false),"milliseconds");
+            var feed=new Rpc();
+            foreach(string outcome in new[]{"failed","interrupted","completed"}){
+                feed.Observe(Obj(new{method="turn/completed",@params=new{threadId=Id,turn=new{id=Turn,status=outcome}}}));
+                Check((feed.TakeFinish(Id)!=null)==(outcome=="completed")&&feed.TakeFinish(Id)==null,"live finish "+outcome);
+            }
             foreach(bool ask in new[]{true,false}){
                 byte[] wav=Chime.Wave(ask,100);Check(BitConverter.ToInt32(wav,40)==wav.Length-44&&wav.Skip(44).Any(x=>x!=0),"valid audio");
                 Check(Chime.Wave(ask,0).Skip(44).All(x=>x==0),"mute");

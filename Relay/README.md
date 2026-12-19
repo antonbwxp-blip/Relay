@@ -1,4 +1,4 @@
-# Relay 2.2 for Windows | Testing edition
+# Relay 2.3 for Windows | Testing edition
 
 Relay is an independent companion for supported local ChatGPT Work and Codex conversations on Windows x64. The ZIP contains an unsigned portable desktop app, an optional local plugin executable and the buildable source. No administrator access is required by Relay.
 
