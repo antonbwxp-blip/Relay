@@ -1,0 +1,183 @@
+#if TEST
+using System;
+using System.Linq;
+using System.Collections.Generic;
+using System.IO;
+using Map=System.Collections.Generic.Dictionary<string,object>;
+
+namespace Relay {
+internal static class Checks {
+    static int count;
+    const string Id="019abcd1-12a4-7890-9345-000000000002",Turn="019abcd1-12a4-7890-9345-000000000003";
+    static void Check(bool ok,string name){if(!ok)throw new Exception(name);count++;}
+    static Map Obj(object value){return J.Read(J.Write(value));}
+    static string Event(object payload){return J.Write(new{type="event_msg",payload=payload})+"\n";}
+    static string Snapshot(long i,long c,long o,long r){
+        return Event(new{type="token_count",info=new{total_token_usage=new{input_tokens=i, cached_input_tokens=c,output_tokens=o,reasoning_output_tokens=r}}});
+    }
+    static void TestInsights(){
+        string begin=Event(new{type="task_started",started_at=1700000000}),end=Event(new{type="task_complete"});
+        string request=Event(new{type="user_message",message="Build the audio editor."});
+        string log=begin+request+Snapshot(200,50,30,10)+Snapshot(200,50,30,10)+end+
+            begin+request+Snapshot(300,75,50,15)+Snapshot(50200,16000,4030,1810)+end;
+        var f=new Finding{Id=Id};f.Scan(new StringReader(log),false);f.Explain();
+        Check(f.Tokens.Total==54230,"session counts are cumulative");
+        Check(f.Turns.Count==2&&f.Turns[0].Count.Total==230,"avoid duplicate counters");
+        Check(f.Turns[1].Count.Total==54000&&f.Largest().Count.Fresh==34050,"request deltas");
+        Check(f.Turns[1].Count.Reason==1800,"reasoning is a subset");
+        Check(f.Heading=="Large uncached input"&&f.Prompt.Length>5,"large context suggestion");
+        Check(Counts.Read(Obj(new{inputTokens=10,cachedInputTokens=30,outputTokens=5}))==null,"invalid cached input");
+        Check(Counts.Read(Obj(new{inputTokens=10,outputTokens=5})).Fresh==-1,"missing cache");
+        Check(Counts.Read(Obj(new{inputTokens=10,outputTokens=5,reasoningOutputTokens=6}))==null,"invalid reasoning");
+        var clipped=new Finding();clipped.Scan(new StringReader(log),true);
+        Check(clipped.Partial&&clipped.Turns[0].Count==null,"no attribution without baseline");
+        Check(clipped.Largest()!=null&&clipped.Largest().Count.Total==54000,"recover after partial start");
+        var reset=new Finding();reset.Scan(new StringReader(begin+Snapshot(400,50,50,18)+Snapshot(10,1,1,0)+end),false);
+        Check(reset.Largest()==null&&reset.Partial,"counter reset");
+        var mixed=Obj(new{threadUsage=new{threadId=Id,estimatedUsageCreditsMicros=3500000,groups=new[]{new{model="sample",estimatedUsageCreditsMicros=2500000,inputTokens=100,cachedInputTokens=25,outputTokens=200},new{model="other",estimatedUsageCreditsMicros=1000000,inputTokens=20,cachedInputTokens=5,outputTokens=80}}}});
+        var cost=new Finding{Id=Id};cost.Estimate(mixed);
+        Check(cost.Tokens.Total==400&&cost.Tokens.Cache==30&&cost.Model=="sample","group totals");
+        Check(cost.Credits==3500000&&cost.Tokens.Reason==-1,"credits and unknown reasoning");
+        Check(Counts.Groups(mixed,Turn)==null,"wrong chat estimate");
+        var low=new Finding{Tokens=new Counts{Input=300,Cache=0,Output=60,Reason=5}};low.Explain();Check(low.Prompt==""&&low.Severity==0,"no nag");
+        var high=new Finding{Tokens=new Counts{Input=200,Output=6000,Reason=5600}};high.Explain();Check(high.Heading=="A lot of reasoning","reasoning signal");
+        var repeated=new Finding();
+        string call=J.Write(new{type="response_item",payload=new{type="function_call",name="unit-test",arguments="same"}})+"\n";
+        repeated.Scan(new StringReader(begin+request+call+call+call+call+end),false);repeated.Explain();
+        Check(repeated.Severity==3&&repeated.Turns[0].Repeats==3,"repeated actions");
+        var noData=new Finding();noData.Explain();Check(noData.Prompt==""&&noData.Heading=="Token counts unavailable","missing data");
+        var secret=new Finding();secret.Scan(new StringReader(begin+Event(new{type="user_message",message="My password is a sample."})+end),false);
+        Check(secret.Turns[0].Label=="Prompt hidden","sensitive text preview");
+    }
+    internal static int Run(){
+        try{
+            TestInsights();
+            string msg="You've hit your usage limit. Try again at 9:45 PM.";
+            long now=(long)(new DateTime(2026,12,17,11,30,0,DateTimeKind.Local).ToUniversalTime()-J.Epoch).TotalSeconds;
+            Check(Rule.Reset(msg,now)==now+36900,"time today");
+            Check(Rule.Reset("Try again at Dec 18th, 2026 11:30 AM.",now)==now+86400,"dated notice");
+            Check(Rule.Reset("Usage resets at 01:30",now)==now+14*3600,"midnight");
+            Check(Rule.Reset("resets in 2 hours 13 minutes",now)==now+7980,"relative");
+            Check(Rule.Reset("try again later",now)==0,"unknown time");
+            Check(Rule.UsageNotice(msg)&&Rule.UsageNotice("You’ve hit your usage limit."),"notice");
+            Check(!Rule.UsageNotice("Here is an example: "+msg),"not text");
+            Check(J.Id(Id)&&!J.Id("xyz")&&!J.Id(Id+" --remote foo"),"uuid only");
+            Map f=Obj(new{id=Turn,status="failed",error=new{codexErrorInfo="usageLimitExceeded",message=msg}});
+            Check(Rule.Limit(f),"limit");
+            foreach(string s in new[]{"interrupted","completed","inProgress","unknown"}){f["status"]=s;Check(!Rule.Limit(f),s);}
+            f["status"]="failed";
+            foreach(string s in new[]{"contextWindowExceeded","policyCapacityUnavailable","sessionBudgetExceeded","unknown","sandboxError","apiKeySpendLimitExceeded","other","unauthorized","tooManyDenials","serverOverloaded","requestApproval"}){f.M("error")["codexErrorInfo"]=s;Check(!Rule.Limit(f),s);}
+            var t=Obj(new{id=Id,originator="Codex Desktop",source="vscode",modelProvider="openai",status=new{type="idle"}});
+            Check(Rule.Desktop(t)&&Rule.Quiet(t),"desktop idle");t.M("status")["type"]="active";Check(!Rule.Quiet(t),"busy");
+            t["parentThreadId"]=Turn;Check(!Rule.Desktop(t),"agent");t["parentThreadId"]=null;t["originator"]="codex_cli_rs";Check(!Rule.Desktop(t),"cli");
+            var events=new List<Map>{Obj(new{type="error",codex_error_info="usage_limit_exceeded",message=msg}),Obj(new{type="task_complete",turn_id=Turn,completed_at=now})};
+            Check(Rule.Limit(History.Terminal(events,Turn,now)),"legacy error");
+            Check(History.Terminal(events,Id,now)==null,"wrong turn");
+            events.Last()["last_agent_message"]="done";Check(History.Terminal(events,Turn,now)==null,"later completion");
+            events.Add(Obj(new{type="turn_aborted"}));Check(History.Terminal(events,Turn,now)==null,"cancelled");
+            Map r=Obj(new{ordinaryUsageAllowed=false,rateLimitsByLimitId=new{codex=new{primary=new{usedPercent=100,resetsAt=now+60},secondary=new{usedPercent=100,resetsAt=now+120}}}});
+            var q=Quota.Parse(r,now);Check(q.Blocked&&!q.Allowed&&q.WaitUntil==now+120,"longest window");
+            r["ordinaryUsageAllowed"]=true;Check(!Quota.Parse(r,now).Allowed,"full meter overrides");
+            Map b=r.M("rateLimitsByLimitId").M("codex");b.M("primary")["usedPercent"]=0;b.M("secondary")["usedPercent"]=14;
+            q=Quota.Parse(r,now);
+            Check(Rule.Ready(now,now-20,now-60,q),"recovered");
+            Check(!Rule.Ready(now,now-1,now-60,q),"reset grace");
+            Check(!Rule.Ready(now+50,now-30,now-60,q),"stale usage");
+            Check(!Rule.Ready(now,0,now-59,q)&&Rule.Ready(now,0,now-60,q),"unconfirmed time");
+            Check(!Rule.Ready(now,0,now-90,null),"usage missing");
+            b["spendControlReached"]=true;Check(!Quota.Parse(r,now).Allowed,"spend control");b.Remove("spendControlReached");
+            r["ordinaryUsageAllowed"]=null;Check(!Quota.Parse(r,now).Allowed,"unknown ordinary usage");
+            Check(!Rule.EmptyQueue(Obj(new{data=new[]{1}}))&&!Rule.EmptyQueue(null)&&Rule.EmptyQueue(Obj(new{data=new string[0]})),"queue guards");
+            string shell=Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe")+" -NoProfile -Command ";
+            Map req=Obj(new{method="item/commandExecution/requestApproval",@params=new{kind="command",threadId=Id,turnId=Turn,itemId="i",availableDecisions=new[]{"accept","decline"},command=shell+"Get-Date"}});
+            Check(Rule.CheckRequest(req,Id,Turn,120)=="Get-Date","idle approved");
+            Check(Rule.CheckRequest(req,Id,Turn,119)==null,"present");
+            Check(Rule.CheckRequest(req,Turn,Turn,121)==null,"wrong thread");
+            foreach(string key in new[]{"approvalId","networkApprovalContext","additionalPermissions","proposedNetworkPolicyAmendments","proposedExecpolicyAmendment","unfamiliarField"}){
+                req.M("params")[key]="something";Check(Rule.CheckRequest(req,Id,Turn,130)==null,key);req.M("params").Remove(key);
+            }
+            req.M("params")["kind"]="humanCommand";Check(Rule.CheckRequest(req,Id,Turn,130)==null,"human only");
+            foreach(string body in new[]{"Get-Date; Remove-Item x","Get-Date | something","Get-Date\n","Get-Date > file","Get-Date -Format s","Get-Content x","Get-Date\u202e","Get-Date && wget","Get-Location -Stack","Get-Date $(evil)","Get-Date \u0060","Get-Date "})Check(Rule.SafeCommand(shell+body)==null,body);
+            Check(Rule.SafeCommand("powershell -Command Get-Date")==null,"no ambiguous shell");
+            Check(Rule.SafeCommand(shell+"Get-Location")!=null&&Rule.SafeCommand(shell+"Get-TimeZone")!=null&&Rule.SafeCommand(shell+"$PSVersionTable.PSVersion")!=null&&Rule.SafeCommand(Path.Combine(Environment.SystemDirectory,"cmd.exe")+" /d /c ver")!=null,"other allowed checks");
+            string dir=Path.Combine(Path.GetTempPath(),"RelayTest-"+Guid.NewGuid().ToString("N"));
+            var receipts=new Receipts(dir);
+            Check(receipts.Reserve(Id,Turn,false)&&!receipts.Reserve(Id,Turn,false)&&receipts.Done(Id,Turn)&&receipts.Limited(Id),"reserve once and throttle");
+            Check(new Receipts(dir).Done(Id,Turn),"survives restart");
+            foreach(var scenario in new[]{"normal","active","changed","queued","skipped","unknown","wrong account","archived","manual","shared request","human only","no approval"}){
+                var mock=new Scenario(scenario);
+                var instance=new Watcher();
+                instance.SetupTest(mock,receipts,(exe,id)=>{if(id!=mock.Thread.S("id"))throw new Exception("Wrong destination");mock.Sent++;return "Queued";});
+                if(scenario=="no approval")instance.Approvals=false;
+                var first=instance.StepForTest();
+                Check(mock.Sent==0,"no early dispatch "+scenario);
+                if(scenario=="skipped"){var task=first.Rows.First();instance.Commands.Enqueue(task);}
+                if(scenario=="manual"){
+                    var task=first.Rows.First();Check(task.Action=="Watch","earlier pause requires action");
+                    instance.Commands.Enqueue(task);instance.StepForTest();
+                }
+                mock.Recovered=true;
+                if(scenario=="active")mock.Thread["status"]=Obj(new{type="active"});
+                if(scenario=="changed")mock.TurnData["status"]="interrupted";
+                for(int i=0;i<3;i++)instance.StepForTest();
+                Check(mock.Sent==((scenario=="normal"||scenario=="manual")?1:0),"one or zero dispatch "+scenario);
+                Check(mock.Approved==(scenario=="shared request"?1:0),"one or zero approval "+scenario);
+            }
+            foreach(var file in Directory.GetFiles(dir,"*.stamp"))File.Delete(file);Directory.Delete(dir);
+            Console.WriteLine("PASS: "+count+" checks");return 0;
+        }catch(Exception e){Console.Error.WriteLine("FAILED: "+e);return 1;}
+    }
+    class Scenario:IService{
+        internal Map Thread,TurnData,Request;
+        internal string Mode;
+        internal int Sent,Approved;
+        internal bool Recovered;
+        internal Scenario(string mode){
+            Mode=mode;
+            bool prompt=mode=="shared request"||mode=="human only"||mode=="no approval";
+            string session=Guid.NewGuid().ToString("D");long at=J.Now-(mode=="manual"?900:0);
+            Thread=Obj(new{id=session,originator="Codex Desktop",source="vscode",modelProvider="openai",updatedAt=at,status=new{type=prompt?"active":"idle",activeFlags=new[]{"waitingOnApproval"}}});
+            TurnData=Obj(new{id=Turn,status=prompt?"inProgress":"failed",completedAt=at,error=new{codexErrorInfo="usageLimitExceeded",message="You've hit your usage limit."}});
+            if(prompt)Request=Obj(new{id=18,method="item/commandExecution/requestApproval",@params=new{kind=mode=="human only"?"humanCommand":"command",threadId=session,turnId=Turn,itemId="i",availableDecisions=new[]{"accept","decline"},command=Path.Combine(Environment.SystemDirectory,"cmd.exe")+" /d /c ver"}});
+        }
+        public bool Shared{get{return Request!=null;}}
+        public bool Dead{get{return false;}}
+        public void Dispose(){}
+        public Map Stopped(string thread,string turn){return null;}
+        public Map[] Requests(){return Request==null||Approved>0?new Map[0]:new[]{Request};}
+        public bool Accept(Map request){if(request!=Request)throw new Exception();Approved++;return true;}
+        public Map Call(string method,object parameters,int timeout=8500){
+            switch(method){
+                case "account/read":return Obj(new{account=new{type="chatgpt",email=Mode=="wrong account"&&Recovered?"b":"a"}});
+                case "account/rateLimits/read":return Obj(new{ordinaryUsageAllowed=Mode=="unknown"?(bool?)null:Recovered,rateLimits=new{primary=new{usedPercent=Recovered?10:100}}});
+                case "thread/list":return Obj(new{data=Mode=="archived"&&Recovered?new Map[0]:new[]{Thread}});
+                case "thread/turns/list":return Obj(new{data=new[]{TurnData}});
+                case "thread/queue/list":return Obj(new{data=Mode=="queued"?new[]{"item"}:new string[0]});
+                case "thread/resume":return Obj(new{thread=Thread,approvalsReviewer="user"});
+                default:throw new Exception("Unexpected request "+method);
+            }
+        }
+    }
+    internal static int Probe(){
+        try{
+            string home=Environment.GetEnvironmentVariable("CODEX_HOME"),exe=Environment.GetEnvironmentVariable("RELAY_TEST_CLI");
+            if(String.IsNullOrEmpty(home)||Path.GetFileName(home)!="blank"||!File.Exists(exe))return 2;
+            bool shared=Environment.GetEnvironmentVariable("RELAY_TEST_SHARED")=="1";
+            using(var c=Rpc.Open(exe,shared)){
+                Check(c.Call("account/read",new{refreshToken=false}).M("account")==null,"isolated account");
+                var threads=c.Call("thread/list",new{sortKey="updated_at",limit=32,currentAccountOnly=true,archived=false}).A("data").OfType<Map>();
+                Map target=threads.First(x=>x.S("id")==Id);
+                Console.WriteLine("API source="+target.S("source")+" origin="+target.S("originator")+" path="+(target.S("path")!=""));
+                Check(Rule.Desktop(target),"synthetic thread recognized");
+                Map last=c.Call("thread/turns/list",new{threadId=Id,limit=1,sortDirection="desc",itemsView="notLoaded"}).A("data")[0] as Map;
+                Check(Rule.Limit(History.Read(target,last)),"stored quota failure");
+                Check(Rule.EmptyQueue(c.Call("thread/queue/list",new{threadId=Id,limit=1})),"empty queue");
+                Check(!Rule.EmptyQueue(c.Call("thread/queue/list",new{threadId="019abcd1-12a4-7890-9345-000000000022",limit=1})),"existing queue");
+                Console.WriteLine("PASS: "+count+" live CLI checks, shared="+shared);
+            }
+            return 0;
+        }catch(Exception e){Console.Error.WriteLine(e);return 1;}
+    }
+}
+}
+#endif

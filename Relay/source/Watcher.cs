@@ -1,0 +1,294 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.Concurrent;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Text.RegularExpressions;
+using Map=System.Collections.Generic.Dictionary<string,object>;
+namespace Relay {
+internal class Row {
+    internal string Id="",Turn="",Name="",Detail="",Action="";
+    internal long Due;
+    internal Row Copy(){return (Row)MemberwiseClone();}
+}
+internal class View {
+    internal List<Finding> Insights=new List<Finding>();
+    internal string State="",Sub="",Mode="",Permission="";
+    internal List<Row> Rows=new List<Row>();
+    internal Quota Usage;
+    internal bool Online,Shared;
+    internal long Checked;
+}
+internal class Ticket {
+    internal string Id,Turn,Name,Account;
+    internal long Since,Due,At;
+    internal string Sent;
+    internal long SentAt;
+}
+internal class Watcher {
+    internal volatile bool InsightsOpen;
+    internal volatile string Selected="";
+    readonly Analyst analyst=new Analyst();
+    internal volatile bool Pause,Approvals=true,Stopping;
+    internal volatile bool Retry=true;
+    internal volatile View Screen=new View{State="Connecting",Sub="Looking for ChatGPT on this PC."};
+    internal readonly ConcurrentQueue<string> Events=new ConcurrentQueue<string>();
+    internal readonly ConcurrentQueue<Row> Commands=new ConcurrentQueue<Row>();
+    readonly Dictionary<string,Ticket> tickets=new Dictionary<string,Ticket>();
+    readonly Dictionary<string,string> subscribed=new Dictionary<string,string>();
+    readonly HashSet<string> armed=new HashSet<string>(),ignored=new HashSet<string>();
+    readonly Dictionary<string,long> checkedClean=new Dictionary<string,long>();
+    readonly Queue<long> accepted=new Queue<long>();
+    readonly AutoResetEvent wake=new AutoResetEvent(false);
+    Receipts log;
+    IService rpc;
+    Func<string> find=Host.Find;
+    Func<string,string,string> queue=Host.Queue;
+    Func<long> idle=()=>Host.Idle;
+#if TEST
+    internal void SetupTest(IService service, Receipts saved,Func<string,string,string> send){
+        exe="simulated";find=()=>exe;rpc=service;log=saved;queue=send;idle=()=>121;reconnectAt=J.Now+3600;
+    }
+    internal View StepForTest(){
+        foreach(Ticket t in tickets.Values)t.Since-=95;
+        Retry=true;return Tick();
+    }
+#endif
+    Quota usage;
+    long started=J.Now,refreshed,loginAt,reconnectAt;
+    string exe,user,previous;
+    bool switched;
+    internal void Kick(){wake.Set();}
+    internal void Launch(){new Thread(Run){IsBackground=true,Name="Relay monitor"}.Start();}
+    internal void Stop(){Stopping=true;Kick();}
+    void Note(string s){if(s!=previous){Events.Enqueue(s);previous=s;}}
+    void Reset(){
+        if(rpc!=null)rpc.Dispose();
+        rpc=null;usage=null;loginAt=refreshed=0;subscribed.Clear();checkedClean.Clear();analyst.Clear();
+    }
+    void Run(){
+        try{
+            while(!Stopping){
+                int ms=7000;
+                try{
+                    if(log==null)log=new Receipts(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"RelayForChatGPT","receipts"));
+                    if(Pause){
+                        Reset();Screen=new View{State="Monitoring paused",Sub="Resume to check usage and tasks.",Mode="Paused",Permission="All automatic actions are paused."};
+                    }else{
+                        var updated=Tick();if(!Pause)Screen=updated;
+                    }
+                }catch(Exception e){
+                    Reset();
+                    string issue=e is UnauthorizedAccessException?"Could not save local retry records.":e is TimeoutException?"ChatGPT took too long to respond.":e is RpcError?"ChatGPT did not return "+e.Message+".":"Could not connect to the local Codex service.";
+                    Screen=new View{State="Waiting to reconnect",Sub=issue,Mode="Retrying in 20s",Permission="Approvals on hold."};
+                    Note(issue);ms=20000;
+                }
+                if(!Stopping)wake.WaitOne(ms);
+            }
+        }finally{Reset();}
+    }
+    View Tick(){
+        long now=J.Now;
+        while(true){
+            Row action;if(!Commands.TryDequeue(out action))break;
+            string key=action.Id+"/"+action.Turn;
+            if(action.Action=="Skip"){
+                ignored.Add(key);log.Reserve(action.Id,action.Turn,true);
+                Ticket old;if(tickets.TryGetValue(action.Id,out old)&&old.Turn==action.Turn)tickets.Remove(action.Id);
+                Note("Skipped this interruption.");
+            }else if(action.Action=="Watch"){armed.Add(key);Note("Added an earlier interruption.");}
+        }
+        string found=find();
+        if(found==null){
+            Reset();return new View{State="Waiting for ChatGPT",Sub="Open the Windows app and leave your task open.",Mode="Checking every 7s",Permission="Waiting for a supported desktop session."};
+        }
+        if(exe!=found || rpc==null || rpc.Dead || (!rpc.Shared && now>=reconnectAt)){
+            Reset();exe=found;
+            try{rpc=Rpc.Open(exe,true);}catch{rpc=Rpc.Open(exe,false);}
+            reconnectAt=now+600;
+            Note(rpc.Shared?"Connected to the shared Codex service.":"Connected through the local Codex tools.");
+        }
+        if(Retry){loginAt=refreshed=0;Retry=false;checkedClean.Clear();}
+        if(now>=loginAt){
+            Map a=rpc.Call("account/read",new{refreshToken=false});
+            if(a.M("account").S("type")!="chatgpt"){
+                Reset();
+                return new View{State="Sign-in unavailable",Sub="Open a local Codex chat with your ChatGPT account.",Mode="No account",Permission="No verified session. Approvals on hold."};
+            }
+            string who=Identity(a);
+            if(who==null)return new View{State="Account unavailable",Sub="Waiting for a verified account.",Mode="Waiting"};
+            if(user!=null&&user!=who){tickets.Clear();armed.Clear();checkedClean.Clear();usage=null;subscribed.Clear();analyst.Clear();started=now+1;switched=true;refreshed=0;Note("Switched account. Cleared pending tasks.");}
+            user=who;loginAt=now+45;
+        }
+        if(now>=refreshed)Usage();
+        var model=new View{Online=true,Shared=rpc.Shared,Mode=rpc.Shared?"Shared session":"Local session",Usage=usage,Checked=now};
+        var list=List(null);
+        foreach(string id in tickets.Keys.Except(list.Keys).ToList()){
+            Map old;var exact=List(id);
+            if(exact.TryGetValue(id,out old))list[id]=old;else{tickets.Remove(id);Note("Removed a chat that is no longer available.");}
+        }
+        var active=new HashSet<string>();int needs=0;
+        foreach(Map t in list.Values){
+            if(Stopping||Pause)break;
+            string id=t.S("id"),name=Title(t);
+            string state=t.M("status").S("type");
+            Ticket ticket;tickets.TryGetValue(id,out ticket);
+            if(state=="active"){
+                active.Add(id);
+                if(ticket!=null && ticket.Sent==null)tickets.Remove(id);
+                var flags=t.M("status").A("activeFlags")??new object[0];
+                if(flags.Contains("waitingOnApproval")||flags.Contains("waitingOnUserInput")){
+                    needs++;model.Rows.Add(new Row{Id=id,Name=name,Detail=flags.Contains("waitingOnApproval")?"Waiting for approval":"Waiting for your input"});
+                }
+                if(rpc.Shared && !subscribed.ContainsKey(id) && subscribed.Count<12){
+                    try{Attach(id);}catch(RpcError){Note("A chat could not share approval requests.");}
+                }
+                if(ticket==null || ticket.Sent==null)continue;
+            }
+            if(!Rule.Quiet(t)&&ticket==null)continue;
+            long checkedAt;
+            if(ticket==null && (t.N("updatedAt")<now-8*86400 || (checkedClean.TryGetValue(id,out checkedAt)&&checkedAt==t.N("updatedAt")&&t.N("updatedAt")<now-60)))continue;
+            try{
+                Map last=Last(id);
+                if(ticket!=null&&ticket.Sent!=null){
+                    if(last.S("id")!=ticket.Turn && last.S("id").Length>0){
+                        bool received=Ours(id);
+                        Note(received?"Continuation found in the conversation.":"A newer turn appeared. No retry sent.");
+                        tickets.Remove(id);ticket=null;
+                    }else{
+                        model.Rows.Add(new Row{Id=id,Name=name,Detail=now>ticket.SentAt+90?"Not confirmed. Check the chat queue.":ticket.Sent});
+                        if(now>ticket.SentAt+600)tickets.Remove(id);
+                        continue;
+                    }
+                }
+                Map failure=Failure(t,last);
+                if(failure==null || !Rule.Quiet(t)){
+                    if(ticket!=null){tickets.Remove(id);Note("Task changed. Canceled its retry.");}
+                    if(last.S("status")=="completed")checkedClean[id]=t.N("updatedAt");
+                    continue;
+                }
+                string turn=failure.S("id"),key=id+"/"+turn;
+                if(ticket!=null && ticket.Turn!=turn){tickets.Remove(id);ticket=null;}
+                if(ignored.Contains(key)||log.Done(id,turn))continue;
+                long at=failure.N("completedAt");if(at<=0)at=failure.N("startedAt");
+                bool current=(at>=started&&at<=now+30) || (!switched && rpc.Shared && state!="notLoaded" && at>=now-24*3600 && at<=now+30);
+                if(ticket==null&&!current&&!armed.Contains(key)){
+                    model.Rows.Add(new Row{Id=id,Turn=turn,Name=name,Detail="Earlier usage pause  ·  "+J.When(at),Action="Watch"});continue;
+                }
+                if(ticket==null){
+                    long due=Rule.Reset(failure.M("error").S("message"),at);
+                    ticket=new Ticket{Id=id,Turn=turn,Name=name,At=at,Since=now,Due=due,Account=user};tickets[id]=ticket;
+                    Note("Usage pause found. Waiting for capacity.");refreshed=0;
+                }
+                if(usage!=null && usage.Blocked && usage.WaitUntil>ticket.Due)ticket.Due=usage.WaitUntil;
+                if(ticket.Due>0 && now>=ticket.Due+15 && (usage==null||usage.ReadAt<ticket.Due+15) && now>=refreshed-10)refreshed=0;
+                var row=new Row{Id=id,Name=name,Turn=turn,Due=ticket.Due,Action="Skip"};
+                if(ticket.Due>now)row.Detail="Reset at "+J.When(ticket.Due);
+                else if(rpc.Shared && state=="notLoaded")row.Detail="Open this task in ChatGPT to resume";
+                else if(log.Limited(id))row.Detail="Retry limit reached. Check ChatGPT.";
+                else if(ticket.Since+20>now)row.Detail="Checking pause before continuing";
+                else if(usage!=null&&usage.Blocked)row.Detail="Waiting for available usage";
+                else if(usage==null||!usage.Allowed)row.Detail="Waiting for usage confirmation";
+                else if(ticket.Due==0&&now<ticket.Since+60)row.Detail="Confirming capacity for one minute";
+                else{
+                    row.Detail=Dispatch(ticket);
+                    if(ticket.Sent!=null)row.Action="";
+                }
+                model.Rows.Add(row);
+            }catch(RpcError){if(ticket!=null)model.Rows.Add(new Row{Id=id,Name=name,Detail="Waiting for the latest task status"});}
+        }
+        foreach(var id in subscribed.Keys.Where(id=>!active.Contains(id)).ToArray()){
+            try{rpc.Call("thread/unsubscribe",new{threadId=id});}catch(RpcError){}
+            subscribed.Remove(id);
+        }
+        if(Approvals&&rpc.Shared&&!Pause&&!Stopping)Review(list);
+        if(!Pause&&!Stopping){
+            try{model.Insights=analyst.Read(rpc,list.Values,Title,InsightsOpen,Selected);}
+            catch{Note("Usage breakdown unavailable for this check.");}
+        }
+        model.Checked=J.Now;model.Usage=usage;
+        int pending=tickets.Values.Count(x=>x.Sent==null);
+        model.Online=true;
+        model.State=pending>0?(pending==1?"1 task waiting":pending+" tasks waiting"):
+            needs>0?"Review needed":tickets.Count>0?"Checking delivery":usage==null?"Usage unavailable":usage.Blocked?"Usage limit reached":"Watching for pauses";
+        model.Sub=pending>0?"Relay checks usage again before resuming.":needs>0?"Open ChatGPT to review the pending request.":
+            tickets.Count>0?"Looking for the continuation in ChatGPT.":usage==null?"No retries until ChatGPT confirms availability.":
+            list.Count==0?"Open a local Work or Codex conversation.":"Watching new usage stops in local chats.";
+        model.Permission=!Approvals?"Automatic checks are off.":!rpc.Shared?"No approval feed. See How it works.":idle()<120?"Ready after 2 minutes away.":"Away. Checking limited read-only requests.";
+        return model;
+    }
+    Map Failure(Map t,Map last){
+        if(last.S("status")=="completed" && last.V("error")==null){
+            Map notified=rpc.Stopped(t.S("id"),last.S("id"));
+            if(notified!=null)return notified;
+        }
+        return History.Read(t,last);
+    }
+    static string Identity(Map account){
+        Map a=account.M("account");if(a.S("type")!="chatgpt")return null;
+        string id=account.S("userId");if(id=="")id=a.S("email");
+        return id==""?null:J.Hash(id+"\n"+a.S("workspaceName"));
+    }
+    static string Title(Map t){
+        string s=Regex.Replace(t.S("name"),@"[\p{Cc}\p{Cf}]"," ").Trim();
+        return s.Length==0?"Chat "+t.S("id").Substring(0,8):s.Substring(0,Math.Min(s.Length,65));
+    }
+    void Usage(){
+        try{
+            var fresh=Quota.Parse(rpc.Call("account/rateLimits/read",new{excludeResetCreditDetails=true},14000),J.Now);
+            if(usage!=null&&usage.Account!=""&&usage.Account!=fresh.Account){tickets.Clear();armed.Clear();started=J.Now+1;switched=true;throw new IOException();}
+            usage=fresh;
+        }catch(RpcError){usage=null;}
+        refreshed=J.Now+(tickets.Count==0?90:30);
+        foreach(var t in tickets.Values)if(t.Due+15>J.Now)refreshed=Math.Min(refreshed,t.Due+15);
+    }
+    Dictionary<string,Map> List(string id){
+        var data=rpc.Call("thread/list",new{archived=false,currentAccountOnly=true,sortKey="updated_at",limit=32,includedThreadIds=id==null?null:new[]{id}}).A("data");
+        if(data==null)throw new IOException();
+        return data.OfType<Map>().Where(t=>Rule.Desktop(t)&&(id==null||t.S("id")==id)).ToDictionary(t=>t.S("id"));
+    }
+    Map Last(string id){
+        return (rpc.Call("thread/turns/list",new{threadId=id,limit=1,sortDirection="desc",itemsView="notLoaded"}).A("data")??new object[0]).FirstOrDefault() as Map;
+    }
+    bool Ours(string id){
+        Map turn=(rpc.Call("thread/turns/list",new{threadId=id,limit=1,sortDirection="desc",itemsView="summary"}).A("data")??new object[0]).FirstOrDefault() as Map;
+        return (turn.A("items")??new object[0]).OfType<Map>().Where(i=>i.S("type")=="userMessage").Any(i=>(i.A("content")??new object[0]).OfType<Map>().Any(x=>x.S("text")==Rule.Message));
+    }
+    string Dispatch(Ticket t){
+        if(usage==null||J.Now-usage.ReadAt>20)Usage();
+        if(!Rule.Ready(J.Now,t.Due,t.Since,usage))return "Rechecking usage availability";
+        if(Identity(rpc.Call("account/read",new{refreshToken=false}))!=t.Account)throw new IOException();
+        Map current;if(!List(t.Id).TryGetValue(t.Id,out current)||!Rule.Quiet(current))return "Task changed. Rechecking.";
+        if(!Rule.EmptyQueue(rpc.Call("thread/queue/list",new{threadId=t.Id,limit=1})))return "Another message is queued. Waiting.";
+        Map f=Failure(current,Last(t.Id));
+        if(f.S("id")!=t.Turn || !Rule.Limit(f) || Pause || Stopping || !Commands.IsEmpty ||
+           find()!=exe || (rpc.Shared&&current.M("status").S("type")=="notLoaded") || !Rule.Ready(J.Now,t.Due,t.Since,usage))return "Rechecking conversation";
+        if(!log.Reserve(t.Id,t.Turn,false))return "Already handled or cannot save retry record";
+        t.SentAt=J.Now;t.Sent="Delivery uncertain. Check ChatGPT.";
+        if(!Pause && !Stopping && Commands.IsEmpty)t.Sent=queue(exe,t.Id);
+        Note(t.Sent);return t.Sent;
+    }
+    void Attach(string id){
+        Map obj=rpc.Call("thread/resume",new{threadId=id,excludeTurns=true});
+        Map t=obj.M("thread");
+        if(t.S("id")==id && t.M("status").S("type")=="active"){
+            subscribed[id]=obj.S("approvalsReviewer");
+        }else rpc.Call("thread/unsubscribe",new{threadId=id});
+    }
+    void Review(Dictionary<string,Map> list){
+        if(idle()<120||find()!=exe)return;
+        while(accepted.Count>0 && accepted.Peek()<=J.Now-3600)accepted.Dequeue();
+        foreach(Map req in rpc.Requests()){
+            string id=req.M("params").S("threadId");string reviewer;Map thread;
+            if(accepted.Count>=6||!subscribed.TryGetValue(id,out reviewer)||reviewer!="user"||!list.TryGetValue(id,out thread))continue;
+            if(!(thread.M("status").A("activeFlags")??new object[0]).Contains("waitingOnApproval"))continue;
+            Map last=Last(id);if(last.S("status")!="inProgress")continue;
+            string kind=Rule.CheckRequest(req,id,last.S("id"),idle());
+            if(kind==null){Note("Left an unverified request for you.");continue;}
+            if(Identity(rpc.Call("account/read",new{refreshToken=false}))!=user)throw new IOException();
+            if(!Pause&&!Stopping&&Approvals&&idle()>=120&&rpc.Accept(req)){accepted.Enqueue(J.Now);Note("Approved once while away · "+kind);}
+        }
+    }
+}
+}

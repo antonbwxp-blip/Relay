@@ -1,0 +1,39 @@
+name: Relay Windows
+on:
+  push:
+    branches: [relay-windows]
+    paths:
+      - "Relay/**"
+      - ".github/workflows/relay-windows.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Compile, test and render
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\Relay\source\build.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+      - name: Package Windows app and auditable source
+        uses: actions/upload-artifact@v6
+        with:
+          name: Relay-1.1-Windows-x64
+          if-no-files-found: error
+          path: |
+            Relay/Relay.exe
+            Relay/Relay.exe.sha256
+            Relay/README.md
+            Relay/Monitor.png
+            Relay/Insights.png
+            Relay/source/*.cs
+            Relay/source/*.xaml
+            Relay/source/*.manifest
+            Relay/source/build.ps1

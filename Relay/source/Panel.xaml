@@ -1,0 +1,158 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Relay for ChatGPT" Width="402" SizeToContent="Height" WindowStyle="None" ResizeMode="NoResize" Background="#F5F6F2" Foreground="#142D31" FontFamily="Segoe UI" FontSize="13" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display" Topmost="True" WindowStartupLocation="CenterScreen">
+ <Window.Resources>
+  <Style TargetType="Button">
+   <Setter Property="Cursor" Value="Hand"/><Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="#203D40"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Padding" Value="10,6"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Template">
+    <Setter.Value><ControlTemplate TargetType="Button">
+     <Border x:Name="Fill" Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+      <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
+     </Border>
+     <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Fill" Property="Opacity" Value="0.75"/></Trigger>
+      <Trigger Property="IsPressed" Value="True"><Setter TargetName="Fill" Property="Opacity" Value="0.55"/></Trigger>
+      <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Fill" Property="BorderBrush" Value="#00A584"/><Setter TargetName="Fill" Property="BorderThickness" Value="1"/></Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value>
+   </Setter>
+  </Style>
+  <Style x:Key="Head" TargetType="TextBlock"><Setter Property="FontSize" Value="11"/><Setter Property="FontWeight" Value="Bold"/><Setter Property="Foreground" Value="#536966"/></Style>
+  <Style x:Key="Glyph" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="FontFamily" Value="Segoe MDL2 Assets"/><Setter Property="Width" Value="30"/><Setter Property="Height" Value="30"/><Setter Property="Padding" Value="0"/><Setter Property="FontWeight" Value="Normal"/><Setter Property="FontSize" Value="14"/></Style>
+  <Style TargetType="CheckBox">
+    <Setter Property="Cursor" Value="Hand"/><Setter Property="Template"><Setter.Value>
+     <ControlTemplate TargetType="CheckBox"><Border x:Name="Track" Width="40" Height="23" CornerRadius="12" Background="#A0ABA9"><Ellipse x:Name="Dot" Fill="White" Width="17" Height="17" Margin="3" HorizontalAlignment="Left"/></Border>
+     <ControlTemplate.Triggers>
+      <Trigger Property="IsChecked" Value="True"><Setter TargetName="Track" Property="Background" Value="#007564"/><Setter TargetName="Dot" Property="HorizontalAlignment" Value="Right"/></Trigger>
+      <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Track" Property="BorderBrush" Value="#163C41"/><Setter TargetName="Track" Property="BorderThickness" Value="1"/></Trigger>
+     </ControlTemplate.Triggers></ControlTemplate>
+    </Setter.Value></Setter>
+  </Style>
+ </Window.Resources>
+ <Border BorderBrush="#BCCAC4" BorderThickness="1">
+ <StackPanel x:Name="Base" Background="#F5F6F2">
+  <Grid x:Name="Drag" Background="Transparent" Height="57" Margin="18,0,12,0">
+   <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+    <Border Width="29" Height="29" Background="#103E3E" CornerRadius="9" Margin="0,0,9,0">
+     <Canvas Width="20" Height="20"><Path Data="M2 3 L9 10 2 17" Stroke="#71E4BC" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeThickness="3.3"/><Path Data="M10 3 L17 10 10 17" Stroke="White" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeThickness="3.3"/></Canvas>
+    </Border>
+    <TextBlock Text="Relay" FontSize="20" FontWeight="Bold" VerticalAlignment="Center"/>
+    <TextBlock x:Name="Tag" Text="for ChatGPT" Foreground="#5D716E" Margin="8,3,0,0" VerticalAlignment="Center"/>
+   </StackPanel>
+   <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+    <Button x:Name="Pin" Style="{StaticResource Glyph}" Content="&#xE718;" Background="#DDECE6" ToolTip="Keep on top" AutomationProperties.Name="Keep on top"/>
+    <Button x:Name="Fold" Style="{StaticResource Glyph}" Content="&#xE70E;" ToolTip="Compact view" AutomationProperties.Name="Toggle compact view"/>
+    <Button x:Name="HideBtn" Style="{StaticResource Glyph}" Content="&#xE921;" ToolTip="Hide in system tray" AutomationProperties.Name="Hide in system tray"/>
+    <Button x:Name="Quit" Style="{StaticResource Glyph}" Content="&#xE8BB;" ToolTip="Exit Relay" AutomationProperties.Name="Exit Relay"/>
+   </StackPanel>
+  </Grid>
+  <Border Margin="16,0,16,14" CornerRadius="15" Background="#103C3C" Padding="17,15,17,16">
+   <StackPanel>
+    <Grid>
+      <StackPanel Orientation="Horizontal" VerticalAlignment="Center"><Ellipse x:Name="Beacon" Width="8" Height="8" Fill="#83EDC8" Margin="0,0,7,0"/><TextBlock x:Name="Mode" Text="CONNECTING" FontSize="11" FontWeight="SemiBold" Foreground="#B5DAD2"/></StackPanel>
+      <Button x:Name="Pause" Content="Pause" Padding="12,4" FontSize="12" Background="#295252" Foreground="#ECFFFB" HorizontalAlignment="Right"/>
+    </Grid>
+    <TextBlock x:Name="State" Text="Connecting" Foreground="#F8FFFC" FontSize="23" FontWeight="SemiBold" Margin="0,6,0,3" TextTrimming="CharacterEllipsis"/>
+    <TextBlock x:Name="Sub" TextWrapping="Wrap" FontSize="12" LineHeight="17" Foreground="#C3D9D4" Text="Looking for ChatGPT on this PC."/>
+    <StackPanel x:Name="UsageBox" Margin="0,15,0,0">
+     <Border Height="1" Background="#396260" Margin="0,0,0,12"/>
+     <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="20"/><ColumnDefinition/></Grid.ColumnDefinitions>
+       <StackPanel><Grid><TextBlock x:Name="Label1" Foreground="#D6E9E7" Text="5 hour"/><TextBlock x:Name="Left1" FontWeight="SemiBold" Foreground="#FCFFFE" HorizontalAlignment="Right" Text="..."/></Grid>
+        <Border Background="#396260" Height="6" CornerRadius="3" Margin="0,8,0,6"><Border x:Name="Bar1" HorizontalAlignment="Left" Width="0" CornerRadius="3" Background="#7FE5BE"/></Border>
+        <TextBlock x:Name="Reset1" FontSize="11" Foreground="#BDDBD5" Text="Waiting for usage"/>
+       </StackPanel>
+       <StackPanel Grid.Column="2"><Grid><TextBlock x:Name="Label2" Foreground="#D6E9E7" Text="Weekly"/><TextBlock x:Name="Left2" FontWeight="SemiBold" Foreground="#FCFFFE" HorizontalAlignment="Right" Text="..."/></Grid>
+        <Border Background="#396260" Height="6" CornerRadius="3" Margin="0,8,0,6"><Border x:Name="Bar2" HorizontalAlignment="Left" Width="0" CornerRadius="3" Background="#7FE5BE"/></Border>
+        <TextBlock x:Name="Reset2" FontSize="11" Foreground="#BDDBD5" Text="Waiting for usage"/>
+       </StackPanel>
+     </Grid>
+    </StackPanel>
+   </StackPanel>
+  </Border>
+  <StackPanel x:Name="Expanded" Margin="18,1,18,0">
+   <StackPanel x:Name="Main">
+    <Grid Margin="1,0,0,8">
+     <TextBlock x:Name="Tasks" Text="TASKS" Style="{StaticResource Head}" VerticalAlignment="Center"/>
+     <Button x:Name="Refresh" HorizontalAlignment="Right" Padding="6,3" Foreground="#006B5A" FontSize="12"><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE72C;" Margin="0,3,6,0"/><TextBlock Text="Check now"/></StackPanel></Button>
+    </Grid>
+    <Border Background="#FFFFFF" BorderBrush="#E0E6E0" BorderThickness="1" CornerRadius="12">
+     <ScrollViewer x:Name="FeedScroll" VerticalScrollBarVisibility="Auto" MaxHeight="156"><StackPanel x:Name="Feed" Margin="13,4"/></ScrollViewer>
+    </Border>
+    <Grid Margin="2,17,0,13">
+     <StackPanel Margin="0,0,46,0">
+       <TextBlock FontWeight="SemiBold" Text="Away approvals" FontSize="14"/>
+       <TextBlock x:Name="Policy" Foreground="#526967" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0" Text="Only verified read-only checks."/>
+     </StackPanel>
+     <CheckBox x:Name="Away" IsChecked="True" VerticalAlignment="Center" HorizontalAlignment="Right" AutomationProperties.Name="Allow verified checks while away"/>
+    </Grid>
+    <Border Background="#DCE3DF" Height="1"/>
+    <Grid Margin="2,13,0,8"><TextBlock Style="{StaticResource Head}" Text="RECENT ACTIVITY"/><TextBlock x:Name="CheckedAt" HorizontalAlignment="Right" Foreground="#627371" FontSize="11"/></Grid>
+    <StackPanel x:Name="Activity" Margin="2,0,0,6"/>
+   </StackPanel>
+   <StackPanel x:Name="Insights" Visibility="Collapsed">
+    <Grid Margin="1,0,0,9">
+     <TextBlock Text="USAGE INSIGHTS" Style="{StaticResource Head}" VerticalAlignment="Center"/>
+     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+      <Button x:Name="Prev" Content="&#xE76B;" Style="{StaticResource Glyph}" ToolTip="Previous chat" AutomationProperties.Name="Previous chat"/>
+      <TextBlock x:Name="Page" VerticalAlignment="Center" Foreground="#455F60" FontWeight="SemiBold" FontSize="12" Margin="4,0"/>
+      <Button x:Name="Next" Content="&#xE76C;" Style="{StaticResource Glyph}" ToolTip="Next chat" AutomationProperties.Name="Next chat"/>
+     </StackPanel>
+    </Grid>
+    <ScrollViewer x:Name="StatsScroll" VerticalScrollBarVisibility="Auto" MaxHeight="430">
+     <StackPanel Margin="0,0,3,0">
+      <TextBlock x:Name="Chat" FontWeight="SemiBold" FontSize="18" TextTrimming="CharacterEllipsis" Margin="1,0,0,3"/>
+      <TextBlock x:Name="Scope" TextWrapping="Wrap" FontSize="12" Foreground="#536966" Margin="1,0,0,11"/>
+      <Border x:Name="Measured" CornerRadius="12" Background="White" BorderBrush="#E0E6E0" BorderThickness="1" Padding="13,10,13,11" Margin="0,0,0,10">
+       <StackPanel>
+        <Grid><TextBlock Text="Chat tokens" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center"/><TextBlock x:Name="Total" FontWeight="SemiBold" HorizontalAlignment="Right" FontSize="18"/></Grid>
+        <Grid Height="9" Margin="0,8,0,10" x:Name="Mix">
+         <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+         <Border Background="#007C70"/><Border Grid.Column="1" Background="#96CFC1"/><Border Grid.Column="2" Background="#D89846"/>
+        </Grid>
+        <Grid>
+         <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+         <StackPanel><TextBlock x:Name="NewLabel" Text="New input" Foreground="#00655C" FontSize="12"/><TextBlock x:Name="Fresh" FontWeight="SemiBold"/></StackPanel>
+         <StackPanel Grid.Column="1"><TextBlock Text="Cached input" Foreground="#467369" FontSize="12"/><TextBlock x:Name="Cached" FontWeight="SemiBold"/></StackPanel>
+         <StackPanel Grid.Column="2"><TextBlock Text="Output" Foreground="#905609" FontSize="12"/><TextBlock x:Name="Generated" FontWeight="SemiBold"/></StackPanel>
+        </Grid>
+        <TextBlock x:Name="Reason" FontSize="12" Foreground="#536966" TextWrapping="Wrap" Margin="0,6,0,0"/>
+       </StackPanel>
+      </Border>
+      <StackPanel x:Name="Largest" Margin="1,1,1,10">
+       <TextBlock x:Name="Big" FontWeight="SemiBold" FontSize="13" TextWrapping="Wrap"/>
+       <TextBlock x:Name="Snippet" FontSize="12" Foreground="#536966" TextWrapping="Wrap" Margin="0,3,0,0"/>
+      </StackPanel>
+      <Border Background="#E0EEE7" CornerRadius="12" Padding="13,11">
+       <StackPanel>
+        <TextBlock x:Name="Diagnose" FontSize="14" FontWeight="SemiBold" Foreground="#114B43"/>
+        <TextBlock x:Name="Why" FontSize="12" Foreground="#284E48" TextWrapping="Wrap" LineHeight="17" Margin="0,4,0,0"/>
+        <StackPanel x:Name="Suggestion">
+         <Border Background="#BFD7C9" Height="1" Margin="0,10,0,9"/>
+         <TextBlock x:Name="Hint" FontSize="13" TextWrapping="Wrap" LineHeight="18"/>
+         <Button x:Name="Copy" Content="Copy suggestion" Background="#106658" Foreground="White" HorizontalAlignment="Left" FontSize="12" Margin="0,9,0,1"/>
+        </StackPanel>
+       </StackPanel>
+      </Border>
+      <TextBlock x:Name="MeasureNote" TextWrapping="Wrap" Margin="1,10,2,8" Foreground="#536966" FontSize="11" LineHeight="15"/>
+     </StackPanel>
+    </ScrollViewer>
+   </StackPanel>
+   <StackPanel x:Name="Help" Visibility="Collapsed">
+    <ScrollViewer x:Name="HelpScroll" VerticalScrollBarVisibility="Auto" MaxHeight="300">
+     <StackPanel Margin="2,0,10,0">
+      <TextBlock FontSize="16" FontWeight="SemiBold" Text="How Relay works" Margin="0,0,0,9"/>
+      <TextBlock TextWrapping="Wrap" LineHeight="19" Text="Leave ChatGPT open and your PC awake. Relay checks recent local Work and Codex tasks. Use Watch for an earlier pause. Skip cancels only that retry."/>
+      <TextBlock Margin="0,9,0,0" TextWrapping="Wrap" LineHeight="19" Text="When included usage returns, Relay can send one continuation to the stopped chat. A queued message may need you to reopen the conversation."/>
+      <TextBlock Text="What can be approved?" FontSize="14" FontWeight="SemiBold" Margin="0,12,0,5"/>
+      <TextBlock TextWrapping="Wrap" LineHeight="19" Text="After two minutes without keyboard or mouse input, Relay can approve specific local commands for time, time zone, working folder or version. No file changes, network grants or permanent approvals."/>
+      <TextBlock Margin="0,9,0,0" TextWrapping="Wrap" LineHeight="19" Text="Relay needs a shared Codex approval feed. For ChatGPT’s own broader review, select Approve for me under the chat box. That setting works independently of Relay."/>
+      <TextBlock Margin="0,9,0,0" TextWrapping="Wrap" LineHeight="19" Text="Usage insights checks up to eight recent local chats and may show a short prompt excerpt. Suggestions are generated locally. For privacy, close Insights before sharing your screen."/>
+      <TextBlock Margin="0,9,0,10" TextWrapping="Wrap" LineHeight="19" Text="The tray icon restores the panel. Closing with X exits Relay. Only hashed retry records are saved locally."/>
+     </StackPanel>
+    </ScrollViewer>
+   </StackPanel>
+   <Grid Margin="0,4,0,13">
+    <Button x:Name="Learn" Content="Usage insights" Background="#DCEDE5" Foreground="#005F52" HorizontalAlignment="Left" Padding="10,6" FontSize="12"/>
+    <Button x:Name="Info" HorizontalAlignment="Right" Content="How it works" Padding="7,5" Foreground="#006B5A" FontSize="12"/>
+   </Grid>
+  </StackPanel>
+ </StackPanel>
+ </Border>
+</Window>
